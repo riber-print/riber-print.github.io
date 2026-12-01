@@ -18,7 +18,7 @@ h1{font-size:24px;margin:10px 0 4px}.sub{color:var(--mut);margin:0 0 18px}
 .arq .nm{font-weight:600;word-break:break-all}.arq .sm{color:var(--mut);font-size:13px}.arq>div{flex:1;min-width:0}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:12px;border:0;background:var(--acc);color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer;white-space:nowrap}
 .btn.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}.btn[disabled]{opacity:.5;cursor:default}
-.todos{width:100%;margin-top:6px}.msg{color:var(--mut);font-size:14px;text-align:center;margin-top:16px}
+.todos{width:100%;margin-top:6px}.fim{width:100%;min-height:54px;font-size:17px;background:#16a34a}.okbox{border-color:#16a34a;text-align:center}.okbox b{color:#16a34a;font-size:18px}.msg{color:var(--mut);font-size:14px;text-align:center;margin-top:16px}
 </style>
 </head>
 <body>
@@ -30,7 +30,10 @@ const sb=window.supabase.createClient('https://xyxjuigfrloxwjnwzeff.supabase.co'
 const app=document.getElementById('app');const q=new URLSearchParams(location.search);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const num=(v,c=2)=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:c}).format(Number(v)||0);
-let D=null;
+let D=null,enviando=false;
+const dh=d=>new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(d));
+async function terminei(){if(enviando)return;if(!confirm('Confirmar que o pedido #'+D.numero+' já foi impresso e está pronto para retirarmos?'))return;enviando=true;render();
+ try{const {data,error}=await sb.functions.invoke('portal',{body:{acao:'uv_impresso',p:q.get('p')||'',t:q.get('t')||''}});if(error){let m='Não foi possível registrar';try{const j=await error.context.json();m=j.erro||m}catch(e){}throw new Error(m)}D.impressoEm=data.impressoEm;if(data.buscadoEm)D.buscadoEm=data.buscadoEm}catch(e){alert(e.message||'Não foi possível registrar. Tente de novo.')}enviando=false;render()}
 async function baixar(i,btn){const a=D.arquivos[i];if(!a)return;
  if(a.url){const el=document.createElement('a');el.href=a.url;el.download=a.nome;document.body.appendChild(el);el.click();el.remove();return}
  if(a.partes){try{btn&&(btn.disabled=true,btn.textContent='Baixando…');const bs=[];for(const u of a.partes){const r=await fetch(u);if(!r.ok)throw new Error();bs.push(await r.blob())}
@@ -43,8 +46,10 @@ function render(){
  <div class="card res"><span>Produto</span><b>${esc(D.produto)}</b><span>Quantidade</span><b>${num(D.metros)} m</b><span>Arquivos</span><b>${A.length} PNG${A.length===1?'':'s'}</b>${D.obs?`<span>Obs.</span><b>${esc(D.obs)}</b>`:''}</div>
  <div class="card">${A.map((a,i)=>`<div class="arq"><div><div class="nm">${esc(a.nome)}</div><div class="sm">${a.larguraCm&&a.alturaCm?num(a.larguraCm,1)+' × '+num(a.alturaCm,1)+' cm':''}${a.qtd>1?' · '+a.qtd+' unidades':''}${!(a.url||a.partes)?' · arquivo não disponível':''}</div></div><button class="btn" data-i="${i}" ${a.url||a.partes?'':'disabled'}>⬇️ Baixar</button></div>`).join('')||'<div class="sm">Nenhum arquivo neste pedido.</div>'}
  ${ok>1?`<button class="btn sec todos" id="todos">⬇️ Baixar todos (${ok})</button>`:''}</div>
+ ${D.buscadoEm?`<div class="card okbox"><b>✅ Pedido já retirado</b><div class="sm" style="color:var(--mut)">Retirado em ${dh(D.buscadoEm)}. Obrigado!</div></div>`:D.impressoEm?`<div class="card okbox"><b>✅ Impressão concluída</b><div style="color:var(--mut);font-size:14px">Avisado em ${dh(D.impressoEm)}. Nosso motorista já foi avisado para buscar.</div></div>`:`<div class="card"><button class="btn fim" id="fim" ${enviando?'disabled':''}>${enviando?'Avisando…':'✅ Terminei de imprimir'}</button><div style="color:var(--mut);font-size:13px;text-align:center;margin-top:8px">Toque quando o pedido estiver impresso: a ${esc(D.empresa||'RIBER PRINT')} é avisada na hora para vir buscar.</div></div>`}
  <div class="msg">O link de download vale por 1 hora depois de aberto. Se expirar, é só abrir esta página de novo.</div>`;
  app.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>baixar(+b.dataset.i,b));
+ const fb=document.getElementById('fim');if(fb)fb.onclick=terminei;
  const t=document.getElementById('todos');if(t)t.onclick=async()=>{for(let i=0;i<A.length;i++){if(A[i].url||A[i].partes){await baixar(i,app.querySelector('[data-i="'+i+'"]'));await new Promise(r=>setTimeout(r,700))}}};
  document.title='Pedido #'+D.numero+' — arquivos'}
 (async()=>{try{const {data,error}=await sb.functions.invoke('portal',{body:{acao:'arquivos',p:q.get('p')||'',t:q.get('t')||''}});
