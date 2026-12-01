@@ -40,7 +40,7 @@ footer{text-align:center;color:var(--mut);font-size:13px;padding:24px}
 const sb=window.supabase.createClient('https://xyxjuigfrloxwjnwzeff.supabase.co','sb_publishable_uBpdLVFcD_d14vCpgQt-EA_4MYrGWRi',{auth:{persistSession:false}});
 const $=s=>document.querySelector(s);const dig=v=>String(v??'').replace(/\D/g,'');const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const q=new URLSearchParams(location.search);const ID=q.get('c')||'',TK=q.get('t')||'';
-const F={tipo:'PF',nome:'',fantasia:'',doc:'',ie:'',whatsapp:'',telefone:'',email:'',cep:'',endereco:'',numero:'',complemento:'',bairro:'',cidade:'',uf:''};let INFO=null,enviando=false,msg='',feito=null;
+const F={tipo:'PF',nome:'',fantasia:'',doc:'',ie:'',whatsapp:'',telefone:'',email:'',cep:'',endereco:'',numero:'',complemento:'',bairro:'',cidade:'',uf:'',contato:'',pix:'',condicao:'',fornece:''};const forn=()=>!!(INFO&&INFO.tipo==='fornecedor');let INFO=null,enviando=false,msg='',feito=null;
 function cpfOk(c){c=dig(c);if(c.length!==11||/^(\d)\1+$/.test(c))return false;let s=0;for(let i=0;i<9;i++)s+=+c[i]*(10-i);let d=(s*10)%11%10;if(d!==+c[9])return false;s=0;for(let i=0;i<10;i++)s+=+c[i]*(11-i);return (s*10)%11%10===+c[10]}
 function cnpjOk(c){c=dig(c);if(c.length!==14||/^(\d)\1+$/.test(c))return false;const calc=n=>{let s=0,p=n-7;for(let i=0;i<n;i++){s+=+c[i]*p--;if(p<2)p=9}const r=s%11;return r<2?0:11-r};return calc(12)===+c[12]&&calc(13)===+c[13]}
 const fmtDoc=v=>{const d=dig(v);return d.length<=11?d.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2'):d.replace(/^(\d{2})(\d)/,'$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/,'$1.$2.$3').replace(/\.(\d{3})(\d)/,'.$1/$2').replace(/(\d{4})(\d)/,'$1-$2')};
@@ -54,29 +54,32 @@ let tentou=false;
 function render(){const app=$('#app');
  if(!INFO){app.innerHTML='<h1>Carregando…</h1>';return}
  if(INFO.erro){app.innerHTML=`<div class="card ok"><div class="ic">🔗</div><h1>Link inválido</h1><p class="sub">${esc(INFO.erro)}. Peça um novo link pelo WhatsApp.</p></div>`;return}
- if(feito||INFO.status==='concluido'){const w=dig(INFO.empresaWhats);app.innerHTML=`<div class="card ok"><div class="ic">✅</div><h1>${feito?'Cadastro feito, '+esc(feito.nome)+'!':'Cadastro já enviado'}</h1><p class="sub">${feito?'Recebemos seus dados. Já pode fazer seus pedidos com a gente.':'Este link já foi usado. Se precisar corrigir algum dado, fale com a gente.'}</p>${w?`<a class="btn" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://wa.me/55${w.replace(/^55/,'')}">Voltar para o WhatsApp</a>`:''}</div>`;return}
+ if(feito||INFO.status==='concluido'){const w=dig(INFO.empresaWhats);app.innerHTML=`<div class="card ok"><div class="ic">✅</div><h1>${feito?'Cadastro feito, '+esc(feito.nome)+'!':'Cadastro já enviado'}</h1><p class="sub">${feito?(forn()?'Recebemos seus dados de fornecedor. Obrigado!':'Recebemos seus dados. Já pode fazer seus pedidos com a gente.'):'Este link já foi usado. Se precisar corrigir algum dado, fale com a gente.'}</p>${w?`<a class="btn" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://wa.me/55${w.replace(/^55/,'')}">Voltar para o WhatsApp</a>`:''}</div>`;return}
  const E=tentou?erros():{};const bad=k=>E[k]?'class="bad"':'';
- app.innerHTML=`<h1>Seu cadastro na ${esc(INFO.empresa)}</h1><p class="sub">Preencha uma vez e pronto: seus próximos pedidos já saem com seus dados e o endereço de entrega.</p>
- <div class="card"><h2>Seus dados</h2>
+ app.innerHTML=`<h1>${forn()?'Cadastro de fornecedor — '+esc(INFO.empresa):'Seu cadastro na '+esc(INFO.empresa)}</h1><p class="sub">${forn()?'Preencha os dados da sua empresa para a gente cadastrar você como fornecedor (compras, pagamentos e notas).':'Preencha uma vez e pronto: seus próximos pedidos já saem com seus dados e o endereço de entrega.'}</p>
+ <div class="card"><h2>${forn()?'Dados da empresa':'Seus dados'}</h2>
   <div class="seg" style="margin-bottom:12px"><button type="button" data-t="PF" class="${F.tipo==='PF'?'on':''}">Pessoa física (CPF)</button><button type="button" data-t="PJ" class="${F.tipo==='PJ'?'on':''}">Empresa (CNPJ)</button></div>
   <div class="g2">${campo('doc',F.tipo==='PF'?'CPF':'CNPJ',{req:1,fmt:fmtDoc,attrs:'inputmode="numeric" autocomplete="off" '+bad('doc'),hint:F.tipo==='PJ'?'preenchemos o resto pelo CNPJ':''})}
    ${campo('nome',F.tipo==='PF'?'Nome completo':'Razão social',{req:1,attrs:'autocomplete="name" '+bad('nome')})}
    ${F.tipo==='PJ'?campo('fantasia','Nome fantasia')+campo('ie','Inscrição estadual',{hint:'se tiver'}):''}
+   ${forn()?campo('contato','Nome do contato',{hint:'quem atende os pedidos'}):''}
    ${campo('whatsapp','WhatsApp',{req:1,fmt:fmtFone,attrs:'inputmode="tel" autocomplete="tel" '+bad('whatsapp')})}
+   ${forn()?campo('telefone','Telefone fixo',{fmt:fmtFone,attrs:'inputmode="tel"',hint:'se tiver'}):''}
    ${campo('email','E-mail',{attrs:'type="email" autocomplete="email" '+bad('email')})}</div></div>
- <div class="card"><h2>Endereço de entrega</h2>
+ <div class="card"><h2>${forn()?'Endereço':'Endereço de entrega'}</h2>
   <div class="g2">${campo('cep','CEP',{req:1,fmt:fmtCep,attrs:'inputmode="numeric" autocomplete="postal-code" '+bad('cep'),hint:'preenche o endereço sozinho'})}<div></div></div>
   <div class="g3" style="margin-top:12px">${campo('endereco','Rua / avenida',{req:1,attrs:'autocomplete="address-line1" '+bad('endereco')})}${campo('numero','Número',{req:1,attrs:bad('numero')})}${campo('complemento','Complemento')}</div>
   <div class="g3" style="margin-top:12px">${campo('bairro','Bairro',{req:1,attrs:bad('bairro')})}${campo('cidade','Cidade',{req:1,attrs:bad('cidade')})}${campo('uf','UF',{req:1,attrs:'maxlength="2" style="text-transform:uppercase" '+bad('uf')})}</div></div>
- <button class="btn" id="enviar" ${enviando?'disabled':''}>${enviando?'Enviando…':'Confirmar meu cadastro'}</button>
- ${msg?`<div class="msg">${esc(msg)}</div>`:''}<div class="priv">🔒 Usamos seus dados só para seus pedidos, notas e entregas.</div>`;
+ ${forn()?`<div class="card"><h2>Fornecimento e pagamento</h2><div class="g2">${campo('fornece','O que você fornece',{cls:'',hint:'produtos ou serviços'})}${campo('condicao','Condição de pagamento',{hint:'ex.: PIX à vista, boleto 28 dias'})}${campo('pix','Chave PIX',{hint:'para recebimento'})}</div></div>`:''}
+ <button class="btn" id="enviar" ${enviando?'disabled':''}>${enviando?'Enviando…':forn()?'Enviar cadastro de fornecedor':'Confirmar meu cadastro'}</button>
+ ${msg?`<div class="msg">${esc(msg)}</div>`:''}<div class="priv">🔒 ${forn()?'Usamos seus dados só para compras, pagamentos e notas.':'Usamos seus dados só para seus pedidos, notas e entregas.'}</div>`;
  app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{F.tipo=b.dataset.t;render()});
  app.querySelectorAll('[data-k]').forEach(i=>{i.oninput=()=>{F[i.dataset.k]=i.value;if(tentou){const e=erros();i.classList.toggle('bad',!!e[i.dataset.k])}};
   i.onblur=()=>{const k=i.dataset.k;if(k==='cep'){i.value=fmtCep(F.cep);buscaCep()}if(k==='doc'){i.value=fmtDoc(F.doc);if(F.tipo==='PJ')buscaCnpj();else if(dig(F.doc).length===14){F.tipo='PJ';render();buscaCnpj()}}if(k==='whatsapp')i.value=fmtFone(F.whatsapp);if(k==='uf'){F.uf=F.uf.toUpperCase();i.value=F.uf}}});
  $('#enviar').onclick=enviar}
 async function enviar(){tentou=true;const e=erros();if(Object.keys(e).length){msg=e.doc?'Confira o '+(F.tipo==='PF'?'CPF':'CNPJ')+'.':'Preencha os campos marcados em vermelho.';render();document.querySelector('input.bad')?.focus();return}
- enviando=true;msg='';render();try{const {data,error}=await sb.rpc('rp_convite_cadastrar',{p_id:ID,p_token:TK,p:{...F,doc:dig(F.doc),whatsapp:dig(F.whatsapp),cep:dig(F.cep)}});if(error)throw new Error(error.message);if(data&&data.erro)throw new Error(data.erro);feito=data;window.scrollTo(0,0)}catch(x){msg=x.message||'Não foi possível enviar. Tente de novo.'}enviando=false;render()}
-(async()=>{try{const {data,error}=await sb.rpc('rp_convite_info',{p_id:ID,p_token:TK});INFO=error?{erro:'Não foi possível abrir o link'}:data;if(INFO&&!INFO.erro){F.nome=INFO.nome||'';F.whatsapp=INFO.whatsapp||''}}catch(e){INFO={erro:'Sem conexão'}}render()})();
+ enviando=true;msg='';render();try{const {data,error}=await sb.rpc('rp_convite_cadastrar',{p_id:ID,p_token:TK,p:{...F,doc:dig(F.doc),whatsapp:dig(F.whatsapp),cep:dig(F.cep),telefone:dig(F.telefone)}});if(error)throw new Error(error.message);if(data&&data.erro)throw new Error(data.erro);feito=data;window.scrollTo(0,0)}catch(x){msg=x.message||'Não foi possível enviar. Tente de novo.'}enviando=false;render()}
+(async()=>{try{const {data,error}=await sb.rpc('rp_convite_info',{p_id:ID,p_token:TK});INFO=error?{erro:'Não foi possível abrir o link'}:data;if(INFO&&!INFO.erro){F.nome=INFO.nome||'';F.whatsapp=INFO.whatsapp||'';if(INFO.tipo==='fornecedor'){F.tipo='PJ';document.title='Cadastro de fornecedor — '+(INFO.empresa||'RIBER PRINT')}}}catch(e){INFO={erro:'Sem conexão'}}render()})();
 }
 </script>
 </body>
