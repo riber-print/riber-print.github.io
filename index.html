@@ -6304,7 +6304,9 @@ function uvEtapa(p){const u=p.uvTerc||{};if(u.buscadoEm)return 'recebido';if(u.i
 const naUvTerc=p=>!p.cancelado&&p.origem!=='scalle'&&uvMetros(p)>0&&(!!p.uvTerc||(p.ordens||{}).dtf_uv!=='concluida');
 const uvArqs=p=>{const u=p.uvTerc||{};const A=(p.arquivos||[]).filter(a=>a.path);return Array.isArray(u.arquivos)&&u.arquivos.length?A.filter(a=>u.arquivos.includes(a.path)):A};
 const fornUv=(fornecedores,id)=>fornecedores.find(f=>f.id===id)||null;
-const UVT_MSG_PADRAO='Olá{contato}! Segue pedido de *DTF UV* da {empresa}:\n\n{pedidos}\n\n*Total: {metros} m*\nPor favor, confirme o recebimento dos arquivos, o valor e quando fica pronto. Obrigado!';
+const UVT_MSG_PADRAO='Olá{contato}! Pedido de *DTF UV* da {empresa}:\n\n{pedidos}{total}';
+const UVT_ARQ_URL='https://riber-print.github.io/arquivos.html';
+const tokUv=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>'abcdefghijkmnpqrstuvwxyz23456789'[b%32]).join('');
 
 function UvTerceirizado(ctx){
  const {db,pedidos=[],fornecedores=[],insumos=[],cfg,pode,toast,abrir,me,nomeDe,produtos}=ctx;
@@ -6383,7 +6385,7 @@ function UvTercCfg({cfg,fUv,onSalvar,onClose}){const U=cfg.uvTerc||{};const P=cf
  return html`<${Modal} lg title="Configurar DTF UV terceirizado" onClose=${onClose}><div style=${{display:'grid',gap:14}}>
   <label className="row"><input type="checkbox" checked=${x.ativo} onChange=${st('ativo')}/> <span><b>DTF UV é terceirizado</b><div className="sm mut">Ligado: pedidos de UV saem da fila de impressão do Têxtil, não abatem matéria-prima UV interna e vêm para esta aba. Desligado: o UV volta a ser impresso aqui dentro.</div></span></label>
   <${F} l="Fornecedor padrão"><select className="in" value=${x.fornecedorId} onChange=${st('fornecedorId')}><option value="">— escolher na hora —</option>${fUv.map(f=>html`<option key=${f.id} value=${f.id}>${f.fantasia||f.nome}</option>`)}</select><//>
-  <${F} l="Mensagem para o fornecedor (WhatsApp)" hint="Variáveis: {contato}, {empresa}, {pedidos} (lista com nº, metros e links dos PNGs), {metros} (total)"><textarea className="in" rows="6" value=${x.msg} onChange=${st('msg')}></textarea><//>
+  <${F} l="Mensagem para o fornecedor (WhatsApp)" hint="Variáveis: {contato}, {empresa}, {pedidos} (nº do pedido, produto, metros, arquivo e link para baixar o PNG), {metros} (total), {total} (linha de total quando vai mais de um pedido)"><textarea className="in" rows="6" value=${x.msg} onChange=${st('msg')}></textarea><//>
   <div className="card pad" style=${{display:'grid',gap:10}}><b>Página de pedidos online (cliente)</b>
    <label className="row sm"><input type="checkbox" checked=${x.portalUv} onChange=${st('portalUv')}/> Cliente pode escolher <b>DTF UV</b> no pedido online</label>
    <div className="grid g3"><${F} l="Largura do rolo UV (cm)" hint="Usada para montar as artes e calcular os metros de UV"><input className="in tab" inputMode="decimal" value=${x.larguraUv} onChange=${st('larguraUv')}/><//>
@@ -6394,16 +6396,17 @@ function UvTercCfg({cfg,fUv,onSalvar,onClose}){const U=cfg.uvTerc||{};const P=cf
 
 /* Envio dos arquivos ao fornecedor: links temporários (7 dias) dos PNGs na mensagem do WhatsApp,
    ou compartilhar os próprios arquivos (celular/Chrome: escolhe o WhatsApp e manda os PNGs direto). */
-function EnviarUvDlg({lst,reenvio,fUv,fornPadrao,cfg,toast,onMarcar,onClose}){
+function EnviarUvDlg({db,lst,reenvio,fUv,fornPadrao,cfg,toast,onMarcar,onClose}){
  const [fid,setFid]=useState(()=>{const u=lst[0]&&lst[0].uvTerc||{};return u.fornecedorId||(fornPadrao&&fornPadrao.id)||''});const f=fUv.find(x=>x.id===fid)||null;
  const [marc,setMarc]=useState(()=>Object.fromEntries(lst.map(p=>[p.id,uvArqs(p).map(a=>a.path)])));
  const [links,setLinks]=useState({});const [gerando,setGerando]=useState(true);const [msg,setMsg]=useState('');const [editou,setEditou]=useState(false);const [s,setS]=useState(false);const [abriu,setAbriu]=useState(false);const [comp,setComp]=useState('');
- useEffect(()=>{let vivo=true;(async()=>{const out={};for(const p of lst)for(const a of (p.arquivos||[]).filter(a=>a.path&&!a.partes)){try{const {data}=await window.RP_SB.storage.from('artes').createSignedUrl(a.path,604800);if(data&&data.signedUrl)out[a.path]=data.signedUrl}catch(e){}}if(vivo){setLinks(out);setGerando(false)}})();return()=>{vivo=false}},[]);
+ useEffect(()=>{let vivo=true;(async()=>{const out={};for(const p of lst){try{let t=(p.uvTerc||{}).linkToken;if(!t){t=tokUv();await db.doc('pedidos/'+p.id).update({uvTerc:{...(p.uvTerc||{}),linkToken:t}})}out[p.id]=UVT_ARQ_URL+'?p='+encodeURIComponent(p.id)+'&t='+t}catch(e){}}if(vivo){setLinks(out);setGerando(false)}})();return()=>{vivo=false}},[]);
  const metrosT=r3(sum(lst,uvMetros));
  const montar=()=>{const blocos=lst.map(p=>{const A=(p.arquivos||[]).filter(a=>a.path&&(marc[p.id]||[]).includes(a.path));
-   return '📦 *Pedido #'+p.numero+'* — '+num(uvMetros(p))+' m de UV'+(p.obsCliente?'\nObs.: '+p.obsCliente:'')+(A.length?'\n'+A.map((a,k)=>(k+1)+') '+(a.nome||a.path.split('/').pop())+(a.larguraCm&&a.alturaCm?' — '+num(a.larguraCm,1)+' × '+num(a.alturaCm,1)+' cm':'')+(Number(a.qtd)>1?' × '+a.qtd+' un':'')+'\n'+(links[a.path]||(a.partes?'(arquivo grande: vou mandar à parte)':'(link indisponível)'))).join('\n'):'\n(arquivos à parte)')}).join('\n\n');
+   const nm=a=>(a.nome||a.path.split('/').pop())+(a.larguraCm&&a.alturaCm?' ('+num(a.larguraCm,1)+' × '+num(a.alturaCm,1)+' cm'+(Number(a.qtd)>1?', '+a.qtd+' un':'')+')':'');
+   return '📦 *Pedido #'+p.numero+'*\nProduto: DTF UV\nQuantidade: '+num(uvMetros(p))+' m'+(A.length===1?'\nArquivo: '+nm(A[0]):A.length?'\nArquivos:\n'+A.map(a=>'• '+nm(a)).join('\n'):'')+(p.obsCliente?'\nObs.: '+p.obsCliente:'')+(A.length?'\n⬇️ Baixar PNG'+(A.length>1?'s':'')+': '+(links[p.id]||'(gerando link…)'):'')}).join('\n\n');
   const ctt=f&&(f.contato||'').trim()?', '+f.contato.trim().split(' ')[0]:'';
-  return preencher((cfg.uvTerc||{}).msg||UVT_MSG_PADRAO,{contato:ctt,empresa:cfg.empresa.nome||'RIBER PRINT',pedidos:blocos,metros:num(metrosT)}).replace(/\[contato\]/g,'')};
+  return preencher((cfg.uvTerc||{}).msg||UVT_MSG_PADRAO,{contato:ctt,empresa:cfg.empresa.nome||'RIBER PRINT',pedidos:blocos,metros:num(metrosT),total:lst.length>1?'\n\n*Total: '+num(metrosT)+' m*':''}).replace(/\[(contato|total)\]/g,'')};
  useEffect(()=>{if(!editou)setMsg(montar())},[links,fid,JSON.stringify(marc)]);
  const wa=f&&waLink(f.whatsapp,msg);
  const arqsSel=()=>lst.flatMap(p=>(p.arquivos||[]).filter(a=>a.path&&(marc[p.id]||[]).includes(a.path)).map(a=>({...a,_n:p.numero})));
@@ -6417,7 +6420,7 @@ function EnviarUvDlg({lst,reenvio,fUv,fornPadrao,cfg,toast,onMarcar,onClose}){
   ${lst.map(p=>{const A=(p.arquivos||[]).filter(a=>a.path);return html`<div key=${p.id} className="card pad sm" style=${{display:'grid',gap:4}}><b>#${p.numero} · ${p.clienteNome||''} · ${num(uvMetros(p))} m UV</b>
    ${!A.length?html`<span style=${{color:'var(--warn)'}}>Pedido sem PNG anexado: anexe no pedido ou mande à parte.</span>`:A.map(a=>html`<label key=${a.path} className="row" style=${{gap:6}}><input type="checkbox" checked=${(marc[p.id]||[]).includes(a.path)} onChange=${e=>setMarc(m=>({...m,[p.id]:e.target.checked?[...(m[p.id]||[]),a.path]:(m[p.id]||[]).filter(x=>x!==a.path)}))}/> ${a.nome||a.path.split('/').pop()} <span className="mut">${a.larguraCm&&a.alturaCm?num(a.larguraCm,1)+' × '+num(a.alturaCm,1)+' cm':''}${Number(a.qtd)>1?' × '+a.qtd:''}${a.partes?' · arquivo grande (compartilhe ou baixe)':''}</span></label>`)}
    ${(p.totais?.mt||0)>0&&A.length>0?html`<span className="mut">Este pedido também tem Têxtil: desmarque as artes que não são de UV.</span>`:''}</div>`})}
-  <${F} l=${'Mensagem'+(gerando?' (gerando links dos arquivos…)':'')} hint="Os links dos PNGs valem 7 dias. Você pode editar o texto antes de enviar."><textarea className="in" rows="9" value=${msg} onChange=${e=>{setMsg(e.target.value);setEditou(true)}}></textarea><//>
+  <${F} l=${'Mensagem'+(gerando?' (gerando link dos arquivos…)':'')} hint="O link abre uma página com o pedido e o botão para baixar o PNG no computador do fornecedor. Você pode editar o texto antes de enviar."><textarea className="in" rows="9" value=${msg} onChange=${e=>{setMsg(e.target.value);setEditou(true)}}></textarea><//>
   ${editou&&html`<a href="#" className="sm" onClick=${e=>{e.preventDefault();setEditou(false);setMsg(montar())}}>Refazer a mensagem automática</a>`}
   <div className="row" style=${{gap:8,flexWrap:'wrap'}}>
    ${wa?html`<a className="btn p" href=${wa} target="_blank" rel="noopener" onClick=${()=>setAbriu(true)}><${Ic} n="wa"/> Abrir WhatsApp do fornecedor</a>`:html`<button className="btn p" disabled title=${f?'Fornecedor sem WhatsApp no cadastro':'Escolha o fornecedor'}><${Ic} n="wa"/> Abrir WhatsApp do fornecedor</button>`}
