@@ -5879,92 +5879,139 @@ function InteligenciaConsumo(ctx){const {db,insumos=[],maquinas=[],contagens=[],
     <${F} l="Mudança máxima por semana"><select className="in" disabled=${!admin} value=${String(cc.passoMax)} onChange=${e=>salvar({passoMax:Number(e.target.value)})}><option value="0.15">±15%</option><option value="0.3">±30%</option><option value="0.5">±50%</option></select><//></div></div>
   ${cv&&html`<${CalibracaoDlg} c=${cv} ctx=${ctx} onClose=${()=>setVer(null)}/>`}</div>`}
 
-/* ---------------- previsão de compras do próximo mês ----------------
-   Metros/dia dos últimos 30 dias (vendas + loja própria + descartes, pela data da impressão) × tendência → metros do resto do mês e do mês que vem.
-   Consumo por metro = ficha do perfil padrão (já calibrada pela inteligência de consumo) × o erro que a última contagem ainda mostrou.
-   Insumo fora da ficha (ex.: limpeza) usa o gasto real dos últimos 30 dias pelos movimentos. */
+/* ---------------- previsão de compras: mês atual (tempo real) + próximos meses ----------------
+   Metros: mês atual = já impresso até hoje + ritmo dos últimos 30 dias × dias que faltam; meses seguintes = ritmo × dias do mês × (1 + crescimento)^n.
+   Consumo por metro = ficha do perfil padrão (calibrada pelas contagens) × erro residual da última contagem; fora da ficha = gasto real de 30 dias.
+   Plano (MRP) por insumo: estoque + pedidos em aberto vão sendo consumidos mês a mês; quando cairia abaixo da segurança, entra a compra daquele mês,
+   arredondada para a embalagem, com a data limite para pedir (quando o estoque chega na segurança − prazo do fornecedor). */
 function metrosPorDia(pedidos,impressoes){const D={};const add=(d,v)=>{v=Number(v)||0;if(!d||v<=0)return;D[d]=(D[d]||0)+v};
  for(const p of pedidos){if(p.cancelado)continue;const ev=eventosImp(p);if(ev.length){for(const e of ev)add(diaSP(e.impressoEm),metrosImp(e))}else if(impressoP(p)||['pronto','entregue'].includes(p.statusProd))add(p.dia,metrosTot(p))}
  for(const r of impressoes)if(!r.cancelado&&r.finalidade==='descarte'&&r.origem!=='cancelamento')add(r.data,r.metros);return D}
 const somaDias=(D,de,ate)=>sum(Object.entries(D).filter(([d])=>d>=de&&d<=ate),([,v])=>v);
-const PREV_PADRAO={diasSeg:7,tendencia:true};
-/* Fator que a última contagem ainda mostra (descontando o ajuste já feito na ficha depois dela). */
+const PREV_PADRAO={diasSeg:7,tendencia:true,meses:3};
+const nomeMesPC=(m,curto)=>{const s=new Intl.DateTimeFormat('pt-BR',{month:curto?'short':'long',...(curto?{}:{year:'numeric'}),timeZone:'UTC'}).format(new Date(m+'-15T12:00:00Z')).replace('.','');return s.charAt(0).toUpperCase()+s.slice(1)};
+const diasDoMes=m=>new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7),0)).getUTCDate();
+const mesMais=(m,n)=>{let y=+m.slice(0,4),mo=+m.slice(5,7)+n;while(mo>12){mo-=12;y++}while(mo<1){mo+=12;y--}return y+'-'+String(mo).padStart(2,'0')};
+/* Erro que a última contagem ainda mostra, descontando o ajuste já feito na ficha depois dela. */
 function fatorResidual(id,contagens,calibracoes){const S=statusInsumo(id,contagens);const u=S.val.find(x=>x.i.situacao!=='suspeito');if(!u)return 1;
- const k=((calibracoes.filter(c=>c.contagemId===u.c.id&&!c.desfeitoEm).flatMap(c=>c.itens||[]).find(i=>i.insumoId===id)||{}).k||1);
- const f=Number(u.i.fator)/k;return isFinite(f)&&f>0.5&&f<2?f:1}
-function previsaoCompra({insumos,maquinas,pedidos,impressoes,compras,contagens,calibracoes,metrosProx,metrosDiaAtual,diasResto,diasSeg}){
- const pfT=perfilBaixa('textil',maquinas,BAIXA);const lim=addD(diaSP(),-29);
+ const k=(calibracoes.filter(c=>c.contagemId===u.c.id&&!c.desfeitoEm).flatMap(c=>c.itens||[]).find(i=>i.insumoId===id)||{}).k||1;const f=Number(u.i.fator)/k;return isFinite(f)&&f>0.5&&f<2?f:1}
+const arredEmb=(i,q)=>{if(q<=0)return 0;const e=embIns(i);return e?Math.ceil(q/e.f-1e-9)*e.f:q>=10?Math.ceil(q):Math.ceil(q*100)/100};
+/* meses: [{m, dias, metros, metrosFeitos, restoDias}] — o 1º é o mês atual (só o que falta dele entra no consumo futuro). */
+function planoCompra({insumos,maquinas,compras,contagens,calibracoes,meses,md,diasSeg,prazoDe}){
+ const pfT=perfilBaixa('textil',maquinas,BAIXA);const hj=diaSP();const lim=addD(hj,-29);
  const aberto={};for(const c of compras)if(['rascunho','enviado'].includes(c.status))for(const i of c.itens||[])aberto[i.insumoId]=(aberto[i.insumoId]||0)+pn(i.qtd);
  return insumos.filter(i=>i.ativo!==false).map(i=>{const fp=(pfT&&pfT.ficha||[]).find(f=>f.insumoId===i.id&&pn(f.qtd)>0);
   const outros=perfisDoInsumo(maquinas.filter(m=>(m.tipo||'textil')==='textil'),i.id);const qf=fp?pn(fp.qtd):outros.length?sum(outros,p=>p.qtd)/outros.length:0;
   let porM=0,base='',dia=0,fr=1;
   if(qf>0){fr=fatorResidual(i.id,contagens,calibracoes);porM=qf*fr;base='ficha'}
   else{const g=-sum((i.movimentos||[]).filter(m=>['consumo','estorno','perda','saida'].includes(m.tipo)&&diaSP(m.em)>=lim),m=>Number(m.q)||0);if(g>0){dia=g/30;base='historico'}}
-  const restoMes=base==='ficha'?porM*metrosDiaAtual*diasResto:dia*diasResto;const prox=base==='ficha'?porM*metrosProx:dia*30;const porDia=base==='ficha'?porM*metrosDiaAtual:dia;
-  const seg=Math.max(porDia*diasSeg,Number(i.minimo||0));const est=Math.max(0,Number(i.estoque||0));const emPed=aberto[i.id]||0;
-  const precisa=Math.max(0,restoMes+prox+seg-est-emPed);const e=embIns(i);const comprar=precisa<=0?0:e?Math.ceil(precisa/e.f-1e-9)*e.f:precisa>=10?Math.ceil(precisa):Math.ceil(precisa*100)/100;
-  const acaba=porDia>0?addD(diaSP(),Math.floor((est+emPed)/porDia)):null;
-  return{i,base,porM,fr,porDia,restoMes:r3(restoMes),prox:r3(prox),seg:r3(seg),est,emPed:r3(emPed),precisa:r3(precisa),comprar:r3(comprar),acaba}}).filter(x=>x.base)}
+  if(!base)return null;
+  const est=Math.max(0,Number(i.estoque||0));const emPed=aberto[i.id]||0;const prazo=prazoDe(i);
+  let disp=est+emPed,planejado=0;const ms=[];
+  meses.forEach((M,n)=>{const consumoFut=base==='ficha'?porM*(n===0?md*M.restoDias:M.metros):dia*(n===0?M.restoDias:M.dias);
+   const consumoMes=base==='ficha'?porM*(n===0?M.metrosFeitos+md*M.restoDias:M.metros):dia*M.dias;const porDia=base==='ficha'?porM*(n===0?md:M.metros/M.dias):dia;
+   const seg=Math.max(porDia*diasSeg,Number(i.minimo||0));const ini=disp;const falta=consumoFut+seg-disp;const comprar=r3(arredEmb(i,falta));
+   const inicioM=n===0?hj:M.m+'-01';const ate=porDia>0?addD(inicioM,Math.floor(Math.max(0,ini-seg)/porDia)-prazo):null;
+   disp=r3(disp+comprar-consumoFut);planejado+=comprar;
+   ms.push({m:M.m,consumoMes:r3(consumoMes),consumoFut:r3(consumoFut),seg:r3(seg),ini:r3(ini),comprar,fim:disp,ate:comprar>0?ate:null,porDia})});
+  const pd=ms[0]?.porDia||0;const acaba=pd>0?addD(hj,Math.floor((est+emPed)/pd)):null;
+  return{i,base,porM,fr,dia,est,emPed:r3(emPed),prazo,ms,acaba,planejado:r3(planejado)}}).filter(Boolean)}
 function fornPadrao(i,fornecedores){const at=fornecedores.filter(f=>f.ativo!==false);const pf=i.precosFornecedor||{};
  const comPreco=at.map(f=>({f,p:(pf[f.id]||pf['n:'+f.nome]||{}).preco})).filter(x=>x.p>0).sort((a,b)=>a.p-b.p);if(comPreco[0])return comPreco[0].f.id;
  const u=at.find(f=>i.ultimoFornecedor&&f.nome===i.ultimoFornecedor);if(u)return u.id;const l=at.find(f=>(f.insumos||[]).includes(i.id));return l?l.id:''}
 const precoForn=(i,f)=>{const pf=i.precosFornecedor||{};const x=f&&(pf[f.id]||pf['n:'+f.nome]);return x&&x.preco>0?x.preco:Number(i.ultimoPreco||i.custoMedio||0)};
 
 function PrevisaoCompras(ctx){const {db,insumos=[],maquinas=[],pedidos=[],impressoes=[],compras=[],contagens=[],calibracoes=[],fornecedores=[],cfg,pode,me,toast,owner,papel}=ctx;const P={...PREV_PADRAO,...(cfg.previsaoCompra||{})};
- const hj=diaSP();const [y,mo,dd]=hj.split('-').map(Number);const ultDia=new Date(Date.UTC(y,mo,0)).getUTCDate();const diasResto=Math.max(0,ultDia-dd+1);
- const pm=mo===12?[y+1,1]:[y,mo+1];const diasProx=new Date(Date.UTC(pm[0],pm[1],0)).getUTCDate();const nomeProx=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(Date.UTC(pm[0],pm[1]-1,15)));
+ const [agora,setAgora]=useState(Date.now());useEffect(()=>{const t=setInterval(()=>setAgora(Date.now()),60000);return()=>clearInterval(t)},[]);
+ const hj=diaSP();const mAtual=hj.slice(0,7);const diaHj=+hj.slice(8,10);const dAt=diasDoMes(mAtual);const restoDias=Math.max(0,dAt-diaHj+1);
+ /* hoje conta pela metade: parte do dia já foi impressa */
+ const restoEf=Math.max(0,restoDias-0.5);
  const D=useMemo(()=>metrosPorDia(pedidos,impressoes),[pedidos,impressoes]);
- const m30=somaDias(D,addD(hj,-29),hj),m60=somaDias(D,addD(hj,-59),addD(hj,-30));const ini=Object.keys(D).sort()[0]||hj;const dias30=Math.max(1,Math.min(30,Math.round((new Date(hj)-new Date(ini))/864e5)+1));
- const md=m30/dias30;const tend=m60>0?Math.max(-0.3,Math.min(0.3,m30/m60-1)):0;
- const [cres,setCres]=useState(()=>String(r2((P.tendencia?tend:0)*100)).replace('.',','));const [seg,setSeg]=useState(String(P.diasSeg));const [mtMan,setMtMan]=useState('');
- const mtAuto=r2(md*diasProx*(1+pn(cres)/100));const metrosProx=mtMan!==''?pn(mtMan):mtAuto;
- const linhas=useMemo(()=>previsaoCompra({insumos,maquinas,pedidos,impressoes,compras,contagens,calibracoes,metrosProx,metrosDiaAtual:md,diasResto,diasSeg:pn(seg)}),[insumos,maquinas,compras,contagens,calibracoes,metrosProx,md,diasResto,seg]);
- const [sel,setSel]=useState({});const [qtd,setQtd]=useState({});const [forn,setForn]=useState({});const [s,setS]=useState(false);const [feitos,setFeitos]=useState(null);const [ver,setVer]=useState('comprar');
- const fq=i=>embIns(i)?embIns(i).f:1;const qBase=x=>qtd[x.i.id]!=null?r3(pn(qtd[x.i.id])*fq(x.i)):x.comprar;const fornDe=x=>forn[x.i.id]??fornPadrao(x.i,fornecedores);const fObj=id=>fornecedores.find(f=>f.id===id);
- useEffect(()=>{setSel(Object.fromEntries(linhas.filter(x=>x.comprar>0).map(x=>[x.i.id,true])))},[linhas.map(x=>x.i.id+':'+x.comprar).join('|')]);
- const vis=linhas.filter(x=>ver==='todos'||x.comprar>0||(x.acaba&&x.acaba<=addD(hj,diasResto+diasProx))).sort((a,b)=>(b.comprar>0)-(a.comprar>0)||String(a.acaba||'9').localeCompare(String(b.acaba||'9')));
- const marcados=linhas.filter(x=>sel[x.i.id]&&qBase(x)>0);const total=sum(marcados,x=>qBase(x)*precoForn(x.i,fObj(fornDe(x))));
- const semForn=marcados.filter(x=>!fObj(fornDe(x)));
+ const ini=Object.keys(D).sort()[0]||hj;const dias30=Math.max(1,Math.min(30,Math.round((new Date(hj)-new Date(ini))/864e5)+1));
+ const m30=somaDias(D,addD(hj,-29),hj),m60=somaDias(D,addD(hj,-59),addD(hj,-30));const md=m30/dias30;const tend=m60>0?Math.max(-0.3,Math.min(0.3,m30/m60-1)):0;
+ /* crescimento padrão = tendência, limitado a ±10% ao mês para não superestimar (editável) */
+ const [cres,setCres]=useState(()=>String(r2((P.tendencia?Math.max(-0.1,Math.min(0.1,tend)):0)*100)).replace('.',','));const [seg,setSeg]=useState(String(P.diasSeg));const [nM,setNM]=useState(Number(P.meses)||3);const [man,setMan]=useState({});
+ const feitoMes=somaDias(D,mAtual+'-01',hj);const hojeM=D[hj]||0;
+ const meses=useMemo(()=>{const out=[];for(let n=0;n<=nM;n++){const m=mesMais(mAtual,n);const dias=diasDoMes(m);
+   if(n===0){const auto=feitoMes+md*restoEf;const tot=man[m]!=null&&man[m]!==''?Math.max(feitoMes,pn(man[m])):auto;out.push({m,dias,metrosFeitos:feitoMes,restoDias:restoEf,metros:tot,auto,mdEf:restoEf>0?(tot-feitoMes)/restoEf:0})}
+   else{const auto=md*dias*Math.pow(1+pn(cres)/100,n);out.push({m,dias,metros:man[m]!=null&&man[m]!==''?pn(man[m]):auto,auto})}}return out},[nM,mAtual,feitoMes,md,restoEf,cres,JSON.stringify(man)]);
+ const mdAtual=meses[0].mdEf;
+ const [forn,setForn]=useState({});const fornDe=i=>forn[i.id]??fornPadrao(i,fornecedores);const fObj=id=>fornecedores.find(f=>f.id===id);
+ const prazoDe=i=>Number(fObj(fornDe(i))?.prazo)||0;
+ const plano=useMemo(()=>planoCompra({insumos,maquinas,compras,contagens,calibracoes,meses,md:mdAtual,diasSeg:pn(seg),prazoDe}),[insumos,maquinas,compras,contagens,calibracoes,meses,mdAtual,seg,JSON.stringify(forn),fornecedores]);
+ const [mSel,setMSel]=useState(mAtual);const idx=Math.max(0,meses.findIndex(M=>M.m===mSel));const MS=meses[idx];
+ const valorMes=k=>sum(plano,x=>(x.ms[k]?.comprar||0)*precoForn(x.i,fObj(fornDe(x.i))));
+ const [sel,setSel]=useState({});const [qtd,setQtd]=useState({});const [s,setS]=useState(false);const [feitos,setFeitos]=useState(null);const [ver,setVer]=useState('comprar');
+ const fq=i=>embIns(i)?embIns(i).f:1;const qBase=x=>qtd[MS.m+':'+x.i.id]!=null?r3(pn(qtd[MS.m+':'+x.i.id])*fq(x.i)):(x.ms[idx]?.comprar||0);
+ useEffect(()=>{setSel(Object.fromEntries(plano.filter(x=>(x.ms[idx]?.comprar||0)>0).map(x=>[x.i.id,true])))},[MS.m,plano.map(x=>x.i.id+':'+(x.ms[idx]?.comprar||0)).join('|')]);
+ const vis=plano.filter(x=>ver==='todos'||(x.ms[idx]?.comprar||0)>0||qtd[MS.m+':'+x.i.id]).sort((a,b)=>String(a.ms[idx]?.ate||'9').localeCompare(String(b.ms[idx]?.ate||'9'))||a.i.nome.localeCompare(b.i.nome));
+ const marcados=plano.filter(x=>sel[x.i.id]&&qBase(x)>0);const total=sum(marcados,x=>qBase(x)*precoForn(x.i,fObj(fornDe(x.i))));const semForn=marcados.filter(x=>!fObj(fornDe(x.i)));
+ const nForn=new Set(marcados.map(x=>fornDe(x.i))).size;
  const gerar=async()=>{if(!marcados.length)return toast('Marque ao menos um item',1);if(semForn.length)return toast('Escolha o fornecedor de: '+semForn.map(x=>x.i.nome).join(', '),1);setS(true);
-  try{const grupos={};for(const x of marcados){const fid=fornDe(x);(grupos[fid]=grupos[fid]||[]).push(x)}const novos=[];let lista=[...compras];
+  try{const grupos={};for(const x of marcados){const fid=fornDe(x.i);(grupos[fid]=grupos[fid]||[]).push(x)}const novos=[];const lista=[...compras];
    for(const [fid,xs] of Object.entries(grupos)){const f=fObj(fid);const numero=await proximaCompra(db,lista);const id='oc'+uid();
-    const corpo={numero,fornecedorId:f.id,fornecedorNome:f.nome,previsao:f.prazo?addD(hj,Number(f.prazo)):'',frete:0,obs:'Gerado pela previsão de compras de '+nomeProx+'.',status:'rascunho',criadoEm:new Date().toISOString(),por:me,origem:'previsao',
+    const ateMin=xs.map(x=>x.ms[idx]?.ate).filter(Boolean).sort()[0];const prevE=idx===0?(f.prazo?addD(hj,Number(f.prazo)):''):(ateMin&&ateMin>hj?addD(ateMin,Number(f.prazo)||0):MS.m+'-01');
+    const corpo={numero,fornecedorId:f.id,fornecedorNome:f.nome,previsao:prevE,frete:0,obs:'Gerado pela previsão de compras ('+nomeMesPC(MS.m)+').',status:'rascunho',criadoEm:new Date().toISOString(),por:me,origem:'previsao',mesPrevisao:MS.m,
      itens:xs.map(x=>{const e=embIns(x.i);return{insumoId:x.i.id,nome:x.i.nome,unidade:x.i.unidade,qtd:qBase(x),custo:r4(precoForn(x.i,f)),emb:e?{un:e.un,f:e.f}:null}})};
     await db.doc('compras/'+id).set(corpo);novos.push({id,...corpo});lista.push({numero})}
    setFeitos(novos);setQtd({});toast(novos.length+' pedido(s) de compra criado(s)')}catch(e){toast('Erro: '+(e.message||e.code),1)}finally{setS(false)}};
  const enviado=async c=>{try{await db.doc('compras/'+c.id).update({status:'enviado',enviadoEm:new Date().toISOString()});setFeitos(fs=>fs.map(x=>x.id===c.id?{...x,status:'enviado'}:x))}catch(e){}};
- const salvarPadrao=async()=>{try{const ref=db.doc('erp/config');const cur=await ref.get();const d=cur.exists?cur.data():{};await ref.set({...d,previsaoCompra:{...(d.previsaoCompra||{}),diasSeg:pn(seg)}});toast('Estoque de segurança salvo como padrão')}catch(e){toast('Somente o dono ou administradores salvam o padrão',1)}};
- const qTxt=(i,q)=>{const e=embIns(i);return e?num(r3(q/e.f),2)+' '+plurEmb(q/e.f,e.un)+' ('+num(q,2)+' '+i.unidade+')':num(q,q<1?3:2)+' '+i.unidade};
- const meses=[2,1,0].map(k=>{let yy=y,mm=mo-k;if(mm<1){mm+=12;yy--}const m=yy+'-'+String(mm).padStart(2,'0');return{m,v:somaDias(D,m+'-01',m+'-31')}});
+ const salvarPadrao=async()=>{try{const ref=db.doc('erp/config');const cur=await ref.get();const d=cur.exists?cur.data():{};await ref.set({...d,previsaoCompra:{...(d.previsaoCompra||{}),diasSeg:pn(seg),meses:nM}});toast('Padrão salvo')}catch(e){toast('Somente o dono ou administradores salvam o padrão',1)}};
+ /* gráfico: até 4 meses passados + atual (impresso + previsto) + futuros */
+ const passados=[4,3,2,1].map(k=>{const m=mesMais(mAtual,-k);return{m,v:somaDias(D,m+'-01',m+'-31')}}).filter((x,k,a)=>x.v>0||a.slice(0,k).some(y=>y.v>0));
+ const barras=[...passados.map(x=>({m:x.m,feito:x.v,prev:0,t:'real'})),...meses.map((M,n)=>({m:M.m,feito:n===0?feitoMes:0,prev:n===0?M.metros-feitoMes:M.metros,t:n===0?'atual':'prev'}))];const mx=Math.max(1,...barras.map(b=>b.feito+b.prev));
+ const urg=plano.filter(x=>x.ms.some(z=>z.comprar>0&&z.ate&&z.ate<=addD(hj,3)));
+ const qTxt=(i,q)=>{const e=embIns(i);return e?num(r3(q/e.f),2)+' '+plurEmb(q/e.f,e.un):num(q,q<1?3:2)+' '+i.unidade};
+ const pctMes=Math.min(100,(diaHj-0.5)/dAt*100);const pctFeito=feitoMes/Math.max(1,meses[0].metros)*100;const totMeses=sum(meses.map((M,n)=>valorMes(n)),v=>v);
  return html`<div style=${{display:'grid',gap:12}}>
-  <div className="card pad sm mut">O sistema projeta quanto vai imprimir até o fim deste mês e em <b>${nomeProx}</b>, multiplica pela ficha de consumo por metro (corrigida pelas contagens semanais) e compara com o estoque e com os pedidos de compra em aberto. O que faltar, ele já sugere comprar, arredondado para a embalagem (rolo, galão...).</div>
-  <div className="grid g4"><div className="card kpi"><div className="t">Ritmo atual</div><div className="v tab">${num(md,1)} m/dia</div><div className="sm mut">${num(m30,0)} m nos últimos 30 dias${m60>0?' · antes: '+num(m60,0)+' m':''}</div></div>
-   <div className="card kpi"><div className="t">Tendência</div><div className="v tab" style=${{color:tend>0.005?'var(--ok)':tend<-0.005?'var(--red2)':''}}>${m60>0?pctF(tend):'—'}</div><div className="sm mut">${m60>0?'30 dias × 30 anteriores (limite ±30%)':'sem histórico suficiente'}</div></div>
-   <div className="card kpi"><div className="t">Projeção ${nomeProx}</div><div className="v tab">${num(metrosProx,0)} m</div><div className="sm mut">${mtMan!==''?'informado por você':num(md,1)+' m/dia × '+diasProx+' dias'+(pn(cres)?' '+(pn(cres)>0?'+':'')+num(pn(cres),1)+'%':'')}</div></div>
-   ${pode('custos')?html`<div className="card kpi"><div className="t">Compra sugerida</div><div className="v tab">${moeda(total)}</div><div className="sm mut">${marcados.length} item(ns) marcado(s)</div></div>`:html`<div className="card kpi"><div className="t">Itens a comprar</div><div className="v tab">${linhas.filter(x=>x.comprar>0).length}</div></div>`}</div>
+  <div className="card pad" style=${{display:'grid',gap:10}}>
+   <div className="row between" style=${{flexWrap:'wrap',gap:8}}><div><b style=${{fontSize:16}}>${nomeMesPC(mAtual)} em tempo real</b><div className="sm mut">Dia ${diaHj} de ${dAt} · atualiza sozinho a cada pedido impresso · ${new Date(agora).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</div></div>
+    <div className="row" style=${{gap:18,flexWrap:'wrap'}}><div><div className="sm mut">Impresso no mês</div><b className="tab" style=${{fontSize:20}}>${num(feitoMes,1)} m</b><div className="sm mut">hoje: ${num(hojeM,1)} m</div></div>
+     <div><div className="sm mut">Previsão até dia ${dAt}</div><b className="tab" style=${{fontSize:20}}>${num(meses[0].metros,0)} m</b><div className="sm mut">faltam ~${num(meses[0].metros-feitoMes,0)} m em ${num(restoDias,0)} dia(s)</div></div>
+     <div><div className="sm mut">Ritmo (30 dias)</div><b className="tab" style=${{fontSize:20}}>${num(md,1)} m/dia</b><div className="sm mut">${m60>0?'tendência '+pctF(tend):'sem histórico para tendência'}</div></div>
+     ${pode('custos')&&html`<div><div className="sm mut">Comprar em ${nomeMesPC(mAtual,true)}</div><b className="tab" style=${{fontSize:20,color:valorMes(0)>0?'var(--red2)':'var(--ok)'}}>${moeda(valorMes(0))}</b><div className="sm mut">${plano.filter(x=>x.ms[0]?.comprar>0).length} insumo(s)</div></div>`}</div></div>
+   <div style=${{height:10,borderRadius:6,background:'var(--soft)',overflow:'hidden',position:'relative'}}><div style=${{width:Math.min(100,pctFeito)+'%',height:'100%',background:'var(--ok)'}}></div><div title="hoje no calendário" style=${{position:'absolute',top:0,bottom:0,left:pctMes+'%',width:2,background:'var(--red2)'}}></div></div>
+   <div className="sm mut">Verde = metros já impressos do total previsto para o mês · traço vermelho = onde estamos no calendário${pctFeito>pctMes+3?' — vocês estão à frente do ritmo':pctFeito<pctMes-3?' — abaixo do ritmo dos últimos 30 dias':''}.</div></div>
+  ${urg.length>0&&html`<div className="card pad sm" style=${{borderColor:'var(--red2)'}}><b style=${{color:'var(--red2)'}}>⚠️ Comprar já:</b> ${urg.map(x=>x.i.nome+' (acaba '+(x.acaba?dBR(x.acaba):'—')+')').join(' · ')} — o prazo de entrega do fornecedor não cobre se pedir depois.</div>`}
+  <div className="card pad" style=${{display:'grid',gap:8}}><div className="row between"><b>Metros por mês</b><span className="sm mut"><span style=${{color:'#888'}}>■</span> meses passados · <span style=${{color:'var(--ok)'}}>■</span> impresso · <span style=${{color:'#a3089a'}}>■</span> previsto (clique para ver as compras do mês)</span></div>
+   <div style=${{display:'flex',gap:8,alignItems:'flex-end',height:150,overflowX:'auto'}}>${barras.map(b=>html`<div key=${b.m} style=${{flex:'1 0 54px',display:'grid',justifyItems:'center',gap:4,cursor:b.t==='real'?'default':'pointer'}} onClick=${()=>b.t!=='real'&&setMSel(b.m)} title=${nomeMesPC(b.m)+': '+num(b.feito+b.prev,0)+' m'}>
+    <span className="sm tab">${num(b.feito+b.prev,0)}</span><div style=${{width:'70%',height:110,display:'flex',flexDirection:'column-reverse',borderRadius:6,overflow:'hidden',background:'var(--soft)',outline:b.m===MS.m?'2px solid #a3089a':''}}>
+     <span style=${{height:(b.feito/mx*100)+'%',background:b.t==='real'?'#888':'var(--ok)'}}></span><span style=${{height:(b.prev/mx*100)+'%',background:'#a3089a',opacity:.55}}></span></div>
+    <span className="sm" style=${{fontWeight:b.m===mAtual?800:400}}>${nomeMesPC(b.m,true)}${b.m===mAtual?' ●':''}</span></div>`)}</div></div>
+  <div className="grid g4">${meses.map((M,n)=>html`<div key=${M.m} className="card kpi" style=${{cursor:'pointer',outline:M.m===MS.m?'2px solid #a3089a':''}} onClick=${()=>setMSel(M.m)}><div className="t">${nomeMesPC(M.m)}${n===0?' · atual':''}</div>
+   <div className="v tab">${num(M.metros,0)} m</div><div className="sm mut">${n===0?num(feitoMes,0)+' impressos + '+num(M.metros-feitoMes,0)+' previstos':num(M.metros/M.dias,1)+' m/dia'+(pn(cres)?' · '+(pn(cres)>0?'+':'')+num(pn(cres),1)+'%/mês':'')}</div>
+   <div className="sm" style=${{marginTop:4}}><b>${plano.filter(x=>x.ms[n]?.comprar>0).length}</b> a comprar${pode('custos')?html` · <b>${moeda(valorMes(n))}</b>`:''}</div>
+   <input className="in tab sm" style=${{marginTop:6,height:30}} placeholder=${'Ajustar metros (auto '+num(M.auto,0)+')'} value=${man[M.m]??''} onClick=${e=>e.stopPropagation()} onChange=${e=>setMan({...man,[M.m]:e.target.value})}/></div>`)}</div>
   <div className="card pad row" style=${{gap:14,flexWrap:'wrap',alignItems:'flex-end'}}>
-   <${F} l="Crescimento esperado (%)"><input className="in tab" style=${{width:110}} value=${cres} onChange=${e=>{setCres(e.target.value);setMtMan('')}}/><//>
-   <${F} l=${'Ou metros de '+nomeProx}><input className="in tab" style=${{width:130}} placeholder=${num(mtAuto,0)} value=${mtMan} onChange=${e=>setMtMan(e.target.value)}/><//>
+   <${F} l="Crescimento ao mês (%)"><input className="in tab" style=${{width:100}} value=${cres} onChange=${e=>setCres(e.target.value)}/><//>
    <${F} l="Estoque de segurança (dias)"><input className="in tab" style=${{width:90}} value=${seg} onChange=${e=>setSeg(e.target.value)}/><//>
-   ${(owner||papel==='admin')&&html`<button className="btn sm" onClick=${salvarPadrao}>Salvar segurança como padrão</button>`}<div className="spacer"></div>
-   <div className="sm mut">Meses: ${meses.map(x=>new Intl.DateTimeFormat('pt-BR',{month:'short',timeZone:'UTC'}).format(new Date(x.m+'-15T12:00:00Z')).replace('.','')+' '+num(x.v,0)+' m').join(' · ')} · ${nomeProx.split(' ')[0]} ≈ ${num(metrosProx,0)} m</div></div>
+   <${F} l="Meses à frente"><select className="in" value=${String(nM)} onChange=${e=>{setNM(Number(e.target.value));setMSel(mAtual)}}>${[1,2,3,6].map(k=>html`<option key=${k} value=${k}>${k}</option>`)}</select><//>
+   ${(owner||papel==='admin')&&html`<button className="btn sm" onClick=${salvarPadrao}>Salvar como padrão</button>`}<div className="spacer"></div>
+   <span className="sm mut">Consumo = metros × ficha por metro (corrigida pelas contagens semanais).</span></div>
   ${feitos&&html`<div className="card pad" style=${{borderColor:'var(--ok)',display:'grid',gap:8}}><div className="row between"><b>✅ Pedidos de compra criados — envie para cada fornecedor</b><button className="btn sm" onClick=${()=>setFeitos(null)}>Fechar</button></div>
-   ${feitos.map(c=>{const f=fObj(c.fornecedorId)||{};const wa=waLink(f.whatsapp,textoCompra(c,cfg));return html`<div key=${c.id} className="row between" style=${{gap:8,flexWrap:'wrap',borderTop:'1px solid var(--line)',paddingTop:8}}><div><b>#${c.numero} · ${c.fornecedorNome}</b>${c.status==='enviado'?html` <${Badge} c="b-ok">enviado<//>`:''}<div className="sm mut">${c.itens.map(i=>qtdItemC(i)+' '+i.nome).join(' · ')}${pode('custos')?' · '+moeda(sum(c.itens,i=>i.qtd*i.custo)):''}</div></div>
-    ${wa?html`<a className="btn sm p" href=${wa} target="_blank" rel="noreferrer" onClick=${()=>enviado(c)}><${Ic} n="wa" s=${14}/>Enviar no WhatsApp</a>`:html`<span className="sm" style=${{color:'var(--warn)'}}>Fornecedor sem WhatsApp: envie pela aba Pedidos de compra (imprimir/PDF)</span>`}</div>`})}
-   <div className="sm mut">Os pedidos ficam em Pedidos de compra, onde dá para editar, imprimir e dar entrada no estoque quando chegar.</div></div>`}
-  <div className="card"><div className="row pad between" style=${{borderBottom:'1px solid var(--line)',gap:8,flexWrap:'wrap'}}><div className="tabs" style=${{border:0}}>${[['comprar','Precisa comprar'],['todos','Todos os insumos']].map(([k,l])=>html`<button key=${k} className=${ver===k?'on':''} onClick=${()=>setVer(k)}>${l}</button>`)}</div>
-   ${pode('estoque')&&html`<button className="btn p" disabled=${s||!marcados.length} onClick=${gerar}>${s?'Gerando…':'Gerar pedido(s) de compra'+(marcados.length?' ('+new Set(marcados.map(fornDe)).size+' fornecedor'+(new Set(marcados.map(fornDe)).size>1?'es':'')+')':'')}</button>`}</div>
-   ${vis.length===0?html`<${Empty} t="Nada para comprar" s=${'O estoque e os pedidos em aberto cobrem o resto do mês, '+nomeProx+' e a segurança de '+seg+' dias.'}/>`:html`<div className="scroll"><table><thead><tr><th></th><th>Insumo</th><th className="r">Consumo/m</th><th className="r">Até fim do mês</th><th className="r">${nomeProx.split(' ')[0]}</th><th className="r">Segurança</th><th className="r">Estoque + a caminho</th><th>Acaba em</th><th className="r">Comprar</th><th>Fornecedor</th>${pode('custos')&&html`<th className="r">Estimado</th>`}</tr></thead><tbody>
-   ${vis.map(x=>{const i=x.i;const fid=fornDe(x);const f=fObj(fid);const q=qBase(x);const e=embIns(i);const cand=fornecedores.filter(y=>y.ativo!==false).sort((a,b)=>((b.insumos||[]).includes(i.id))-((a.insumos||[]).includes(i.id))||a.nome.localeCompare(b.nome));
+   ${feitos.map(c=>{const f=fObj(c.fornecedorId)||{};const wa=waLink(f.whatsapp,textoCompra(c,cfg));return html`<div key=${c.id} className="row between" style=${{gap:8,flexWrap:'wrap',borderTop:'1px solid var(--line)',paddingTop:8}}><div><b>#${c.numero} · ${c.fornecedorNome}</b>${c.status==='enviado'?html` <${Badge} c="b-ok">enviado<//>`:''}<div className="sm mut">${c.itens.map(i=>qtdItemC(i)+' '+i.nome).join(' · ')}${pode('custos')?' · '+moeda(sum(c.itens,i=>i.qtd*i.custo)):''}${c.previsao?' · entrega '+dBR(c.previsao):''}</div></div>
+    ${wa?html`<a className="btn sm p" href=${wa} target="_blank" rel="noreferrer" onClick=${()=>enviado(c)}><${Ic} n="wa" s=${14}/>Enviar no WhatsApp</a>`:html`<span className="sm" style=${{color:'var(--warn)'}}>Fornecedor sem WhatsApp: envie pela aba Pedidos de compra</span>`}</div>`})}
+   <div className="sm mut">Os pedidos ficam em Pedidos de compra (editar, imprimir, dar entrada quando chegar). O que está em pedido já conta como estoque a caminho na previsão.</div></div>`}
+  <div className="card"><div className="row pad between" style=${{borderBottom:'1px solid var(--line)',gap:8,flexWrap:'wrap'}}>
+   <div className="row" style=${{gap:8,flexWrap:'wrap'}}><div className="tabs" style=${{border:0}}>${meses.map((M,n)=>html`<button key=${M.m} className=${MS.m===M.m?'on':''} onClick=${()=>setMSel(M.m)}>${nomeMesPC(M.m,true)}${n===0?' (atual)':''}${(c=>c?' · '+c:'')(plano.filter(x=>x.ms[n]?.comprar>0).length)}</button>`)}</div>
+    <div className="tabs" style=${{border:0}}>${[['comprar','Só o que comprar'],['todos','Todos']].map(([k,l])=>html`<button key=${k} className=${ver===k?'on':''} onClick=${()=>setVer(k)}>${l}</button>`)}</div></div>
+   ${pode('estoque')&&html`<button className="btn p" disabled=${s||!marcados.length} onClick=${gerar}>${s?'Gerando…':'Gerar pedido(s) de '+nomeMesPC(MS.m,true)+(marcados.length?' · '+nForn+' fornecedor'+(nForn>1?'es':''):'')+(pode('custos')&&total?' · '+moeda(total):'')}</button>`}</div>
+   <div className="pad sm mut" style=${{paddingBottom:0}}>${idx===0?'Compras deste mês: cobrem o que falta imprimir até dia '+dAt+' mais a segurança.':'Compras de '+nomeMesPC(MS.m)+': o que vai faltar nesse mês, contando que as compras dos meses anteriores do plano foram feitas. Peça até a data indicada.'}</div>
+   ${vis.length===0?html`<${Empty} t=${'Nada para comprar em '+nomeMesPC(MS.m)} s="O estoque, os pedidos em aberto e as compras dos meses anteriores do plano cobrem este mês e a segurança."/>`:html`<div className="scroll"><table><thead><tr><th></th><th>Insumo</th><th className="r">Consumo/m</th><th className="r">Gasto no mês</th><th className="r">Estoque no início</th><th className="r">Fim do mês</th><th>Pedir até</th><th className="r">Comprar</th><th>Fornecedor</th>${pode('custos')&&html`<th className="r">Valor</th>`}</tr></thead><tbody>
+   ${vis.map(x=>{const i=x.i;const z=x.ms[idx];const fid=fornDe(i);const f=fObj(fid);const q=qBase(x);const e=embIns(i);const cand=fornecedores.filter(y=>y.ativo!==false).sort((a,b)=>((b.insumos||[]).includes(i.id))-((a.insumos||[]).includes(i.id))||a.nome.localeCompare(b.nome));const k=MS.m+':'+i.id;
     return html`<tr key=${i.id}><td>${pode('estoque')&&html`<input type="checkbox" checked=${!!sel[i.id]} onChange=${ev=>setSel({...sel,[i.id]:ev.target.checked})}/>`}</td>
-     <td><b>${i.nome}</b><div className="sm mut">${GRUPOS[i.grupo]}${x.base==='historico'?' · pelo gasto dos últimos 30 dias':x.fr!==1?' · ficha × '+num(x.fr,3)+' (última contagem)':''}</div></td>
-     <td className="r tab sm">${x.base==='ficha'?fmtQ(x.porM)+' '+i.unidade+'/m':fmtQ(x.porDia)+' '+i.unidade+'/dia'}</td><td className="r tab">${num(x.restoMes,2)}</td><td className="r tab b">${num(x.prox,2)}</td><td className="r tab">${num(x.seg,2)}</td>
-     <td className="r tab">${num(x.est,2)}${x.emPed>0?html`<div className="sm" style=${{color:'var(--ok)'}}>+${num(x.emPed,2)} em pedido</div>`:''}</td>
-     <td className="sm nw" style=${{color:x.acaba&&x.acaba<=addD(hj,(Number(f?.prazo)||0)+3)?'var(--red2)':''}}>${x.acaba?dBR(x.acaba):'—'}</td>
-     <td className="r"><input className="in tab" style=${{width:80,textAlign:'right'}} inputMode="decimal" disabled=${!pode('estoque')} value=${qtd[i.id]??String(r3(x.comprar/fq(i))).replace('.',',')} onChange=${ev=>{setQtd({...qtd,[i.id]:ev.target.value});if(pn(ev.target.value)>0)setSel({...sel,[i.id]:true})}}/> <span className="sm mut">${e?plurEmb(2,e.un):i.unidade}</span>${e&&q>0?html`<div className="sm mut">= ${num(q,2)} ${i.unidade}</div>`:''}</td>
-     <td><select className="in" style=${{minWidth:150}} disabled=${!pode('estoque')} value=${fid} onChange=${ev=>setForn({...forn,[i.id]:ev.target.value})}><option value="">Escolha…</option>${cand.map(y=>{const p=(i.precosFornecedor||{})[y.id]||(i.precosFornecedor||{})['n:'+y.nome];return html`<option key=${y.id} value=${y.id}>${y.nome}${p&&p.preco>0&&pode('custos')?' · '+moeda(e?p.preco*e.f:p.preco)+'/'+(e?e.un:i.unidade):''}</option>`})}</select>${f&&f.prazo?html`<div className="sm mut">entrega em ~${f.prazo} dias</div>`:''}</td>
+     <td><b>${i.nome}</b><div className="sm mut">${GRUPOS[i.grupo]}${x.base==='historico'?' · pelo gasto real de 30 dias':x.fr!==1?' · ficha × '+num(x.fr,3)+' (última contagem)':''}</div>${idx===0&&html`<div className="sm mut">hoje: ${num(x.est,2)} ${i.unidade}${x.emPed>0?' + '+num(x.emPed,2)+' em pedido':''} · acaba ${x.acaba?dBR(x.acaba):'—'}</div>`}</td>
+     <td className="r tab sm">${x.base==='ficha'?fmtQ(x.porM)+' '+i.unidade+'/m':fmtQ(x.dia)+' '+i.unidade+'/dia'}</td>
+     <td className="r tab">${num(z.consumoMes,2)}${idx===0&&x.base==='ficha'?html`<div className="sm mut">${num(x.porM*feitoMes,2)} já · ${num(z.consumoFut,2)} falta</div>`:''}</td>
+     <td className="r tab">${num(z.ini,2)}</td><td className="r tab" style=${{color:z.fim<z.seg?'var(--red2)':''}}>${num(z.fim,2)}<div className="sm mut">seg. ${num(z.seg,2)}</div></td>
+     <td className="sm nw">${z.ate?html`<span style=${{color:z.ate<=hj?'var(--red2)':z.ate<=addD(hj,7)?'var(--warn)':'',fontWeight:z.ate<=addD(hj,7)?700:400}}>${z.ate<=hj?'Hoje (urgente)':dBR(z.ate)}</span>`:'—'}${f&&f.prazo?html`<div className="mut">entrega ~${f.prazo} dia(s)</div>`:''}</td>
+     <td className="r"><input className="in tab" style=${{width:80,textAlign:'right'}} inputMode="decimal" disabled=${!pode('estoque')} value=${qtd[k]??String(r3((z.comprar||0)/fq(i))).replace('.',',')} onChange=${ev=>{setQtd({...qtd,[k]:ev.target.value});if(pn(ev.target.value)>0)setSel({...sel,[i.id]:true})}}/> <span className="sm mut">${e?plurEmb(2,e.un):i.unidade}</span>${e&&q>0?html`<div className="sm mut">= ${num(q,2)} ${i.unidade}</div>`:''}</td>
+     <td><select className="in" style=${{minWidth:150}} disabled=${!pode('estoque')} value=${fid} onChange=${ev=>setForn({...forn,[i.id]:ev.target.value})}><option value="">Escolha…</option>${cand.map(y=>{const p=(i.precosFornecedor||{})[y.id]||(i.precosFornecedor||{})['n:'+y.nome];return html`<option key=${y.id} value=${y.id}>${y.nome}${p&&p.preco>0&&pode('custos')?' · '+moeda(e?p.preco*e.f:p.preco)+'/'+(e?e.un:i.unidade):''}</option>`})}</select></td>
      ${pode('custos')&&html`<td className="r tab">${q>0?moeda(q*precoForn(i,f)):''}</td>`}</tr>`})}</tbody></table></div>`}
-   ${fornecedores.length===0&&html`<div className="pad sm" style=${{color:'var(--warn)'}}>Cadastre os fornecedores na aba Fornecedores para gerar os pedidos.</div>`}</div></div>`}
+   ${fornecedores.length===0&&html`<div className="pad sm" style=${{color:'var(--warn)'}}>Cadastre os fornecedores na aba Fornecedores para gerar os pedidos.</div>`}</div>
+  <div className="card"><div className="pad"><b>Plano de compras por mês</b><div className="sm mut">Quanto comprar de cada insumo em cada mês para não faltar (em embalagens quando houver) e até quando pedir.</div></div><div className="scroll"><table><thead><tr><th>Insumo</th>${meses.map((M,n)=>html`<th key=${M.m} className="r">${nomeMesPC(M.m,true)}${n===0?' (atual)':''}</th>`)}<th className="r">Total</th></tr></thead><tbody>
+   ${plano.filter(x=>x.planejado>0||ver==='todos').map(x=>html`<tr key=${x.i.id}><td><b>${x.i.nome}</b><div className="sm mut">gasta ~${num((x.ms[1]||x.ms[0]).consumoMes,2)} ${x.i.unidade}/mês</div></td>${x.ms.map(z=>html`<td key=${z.m} className="r tab" style=${{color:z.comprar>0?'':'#999'}}>${z.comprar>0?html`<b>${qTxt(x.i,z.comprar)}</b>${z.ate?html`<div className="sm mut">até ${dBR(z.ate)}</div>`:''}`:'—'}</td>`)}<td className="r tab b">${qTxt(x.i,x.planejado)}</td></tr>`)}
+   ${pode('custos')&&html`<tr><td><b>Valor estimado</b></td>${meses.map((M,n)=>html`<td key=${M.m} className="r tab b">${moeda(valorMes(n))}</td>`)}<td className="r tab b">${moeda(totMeses)}</td></tr>`}</tbody></table></div></div></div>`}
 
 /* ---------------- fornecedores e pedidos de compra ---------------- */
 const ST_COMPRA={rascunho:['Rascunho',''],enviado:['Enviado ao fornecedor','b-info'],recebido:['Recebido e conferido','b-ok'],cancelado:['Cancelado','b-red']};
@@ -6004,7 +6051,7 @@ function Compras(ctx){const {db,compras=[],fornecedores=[],insumos,cfg,pode,me,t
   const dl=await claude.use('downloads');if(dl)await dl.save({filename:'pedido-compra-'+c.numero+'.html',data:h})};
  return html`<div><div className="row between" style=${{marginBottom:14}}><div><h1>Compras</h1><div className="sub">${abertos.length} pedido(s) de compra em aberto · ${moeda(sum(abertos,totalC))}</div></div>
   ${pode('estoque')&&html`<div className="row">${aba==='fornecedores'?html`<button className="btn" title="Manda um link pelo WhatsApp para o fornecedor preencher o próprio cadastro" onClick=${()=>setConvF(true)}>📲 Link de cadastro${(n=>n?' ('+n+' aguardando)':'')(convites.filter(x=>x.tipo==='fornecedor'&&x.status==='aberto').length)}</button><button className="btn p" onClick=${()=>setFe({})}><${Ic} n="plus"/>Novo fornecedor</button>`:aba==='precos'?html`<button className="btn p" onClick=${()=>setLp({})}><${Ic} n="plus"/>Lançar preço pago</button>`:html`<button className="btn p" onClick=${()=>setEd({})}><${Ic} n="plus"/>Novo pedido de compra</button>`}</div>`}</div>
-  <div className="tabs" style=${{marginBottom:12}}>${[['pedidos','Pedidos de compra'],['previsao','📈 Previsão do próximo mês'],['fornecedores','Fornecedores'],...(pode('custos')?[['precos','Preços e custo médio'+((n=>n?' ('+n+' sem custo)':'')(insumos.filter(i=>i.ativo!==false&&!(Number(i.custoMedio)>0)).length))]]:[])].map(([k,l])=>html`<button key=${k} className=${aba===k?'on':''} onClick=${()=>setAba(k)}>${l}</button>`)}</div>
+  <div className="tabs" style=${{marginBottom:12}}>${[['pedidos','Pedidos de compra'],['previsao','📈 Previsão de compras'],['fornecedores','Fornecedores'],...(pode('custos')?[['precos','Preços e custo médio'+((n=>n?' ('+n+' sem custo)':'')(insumos.filter(i=>i.ativo!==false&&!(Number(i.custoMedio)>0)).length))]]:[])].map(([k,l])=>html`<button key=${k} className=${aba===k?'on':''} onClick=${()=>setAba(k)}>${l}</button>`)}</div>
   ${aba==='pedidos'&&html`<div className="card"><div className="row pad" style=${{borderBottom:'1px solid var(--line)'}}><div className="tabs" style=${{border:0}}>${[['abertos','Em aberto'],['recebido','Recebidos'],['cancelado','Cancelados'],['todos','Todos']].map(([k,l])=>html`<button key=${k} className=${st===k?'on':''} onClick=${()=>setSt(k)}>${l}</button>`)}</div></div>
    ${lista.length===0?html`<${Empty} t="Nenhum pedido de compra" s="Crie um pedido de compra ou gere pela Lista de compras em Matéria-prima."/>`:html`<div className="scroll"><table className="stack"><thead><tr><th>Nº</th><th>Fornecedor</th><th>Itens</th><th>Entrega</th><th className="r">Total</th><th>Status</th><th></th></tr></thead><tbody>
    ${lista.map(c=>{const f=fornecedores.find(x=>x.id===c.fornecedorId)||{};const wa=waLink(f.whatsapp,textoCompra(c,cfg));return html`<tr key=${c.id}><td className="tab">#${c.numero}</td><td><b>${c.fornecedorNome}</b><div className="sm mut">${dBR(c.criadoEm)}</div></td><td className="sm">${(c.itens||[]).map(i=>qtdItemC(i)+' '+i.nome).join(' · ')}</td><td className="sm nw">${c.previsao?dBR(c.previsao):'—'}</td><td className="r tab b">${moeda(totalC(c))}</td><td><${Badge} c=${ST_COMPRA[c.status][1]}>${ST_COMPRA[c.status][0]}<//></td>
