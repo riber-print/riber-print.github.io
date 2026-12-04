@@ -7238,13 +7238,14 @@ function Cobranca({db,pedidos,clientes,fechamentos=[],cfg,pode,toast}){const [pi
    <td className="r nw">${wa?html`<a className="btn sm p" href=${wa} target="_blank" rel="noreferrer" onClick=${()=>marcar(o)}><${Ic} n="wa" s=${14}/>Cobrar</a>`:html`<span className="sm mut">sem WhatsApp</span>`} ${cfg.empresa.pix&&html`<button className="btn sm" onClick=${()=>setPix(o)}>QR PIX</button>`}</td></tr>`})}</tbody></table></div>`}
   ${pix&&html`<${PixDlg} cfg=${cfg} valor=${pix.s} txid=${'COB'+String(pix.id).slice(-8)} titulo=${'PIX — '+pix.nome} onClose=${()=>setPix(null)}/>`}</div>`}
 
-function Fechamentos(ctx){const {db,fechamentos,pedidos,clientes,cfg,pode,me,toast}=ctx;const [st,setSt]=useState('aberto');const [aba,setAba]=useState('fazer');const [preset,setPreset]=useState(null);const [gerando,setGerando]=useState(false);
+function Fechamentos(ctx){const {db,fechamentos,pedidos,clientes,cfg,pode,me,toast}=ctx;const [st,setSt]=useState('aberto');const [aba,setAba]=useState('painel');const [preset,setPreset]=useState(null);const [gerando,setGerando]=useState(false);
  const desdeP=addD(diaSP(),-Number(cfg.fechAuto?.dias||45));const pend=useMemo(()=>fechPendentes(clientes,pedidos,fechamentos,desdeP),[clientes,pedidos,fechamentos,desdeP]);
  const gerarTodos=async lista=>{setGerando(true);let n=0;try{for(const x of lista){if(await gerarFechamento(db,x,fechamentos,cfg,me,false))n++}toast(n+' fechamento(s) gerado(s)')}catch(e){toast('Erro: '+(e.message||e.code),1)}finally{setGerando(false)}};const [cq,setCq]=useState('');const [novo,setNovo]=useState(false);const [pagar,setPagar]=useState(null);const [lim,setLim]=useState(50);
  const pm=useMemo(()=>Object.fromEntries(pedidos.map(p=>[p.id,p])),[pedidos]);
  const saldoF=f=>sum(f.pedidos||[],x=>{const p=pm[x.id];return p?Math.max(0,p.saldo):0});
  const lista=fechamentos.filter(f=>(st==='todos'||f.status===st)&&(!cq||norm(f.clienteNome).includes(norm(cq)))).sort((a,b)=>(b.criadoEm||'').localeCompare(a.criadoEm||''));
  const abertos=fechamentos.filter(f=>f.status==='aberto');
+ const nInad=useMemo(()=>{const h=diaSP();return new Set(abertos.filter(f=>saldoF(f)>0.009&&atrasoFech(f,h).d>0).map(f=>f.clienteId)).size},[fechamentos,pm]);
  const salvarPed=async(p,np)=>{const {id:_x,...c}=normalizar(np,me);await db.doc('pedidos/'+p.id).set(c)};
  const marcarPago=async(f,forma,data)=>{try{for(const x of f.pedidos||[]){const p=pm[x.id];if(!p||p.cancelado||p.saldo<=0)continue;
    await salvarPed(p,{...p,pagamentos:[...(p.pagamentos||[]),{id:uid(),valor:r2(p.saldo),forma,data,obs:'Fechamento #'+f.numero,fechamentoId:f.id,por:me,registradoEm:new Date().toISOString()}],historico:[...p.historico,{em:new Date().toISOString(),por:me,tipo:'pagamento',obs:'Pago no fechamento #'+f.numero}]})}
@@ -7265,8 +7266,10 @@ function Fechamentos(ctx){const {db,fechamentos,pedidos,clientes,cfg,pode,me,toa
   const nomeArq='fechamento-'+f.numero+'-'+(f.clienteNome||'').normalize('NFD').replace(/[^\w]+/g,'-').slice(0,30);toast('Gerando PDF do fechamento #'+f.numero+'…');
   try{await baixarPdfHtml(h,nomeArq+'.pdf');toast('PDF do fechamento #'+f.numero+' baixado')}catch(e){console.error(e);toast('Não consegui gerar o PDF ('+(e.message||e)+'). Abrindo a impressão: escolha "Salvar como PDF".',1);imprimirHtml(h,nomeArq)}};
  return html`<div><div className="row between" style=${{marginBottom:14}}><div><h1>Fechamentos</h1><div className="sub">${abertos.length} abertos · ${moeda(sum(abertos,saldoF))} a receber em fechamentos</div></div>${pode('pagar')&&aba!=='fazer'&&html`<button className="btn p" onClick=${()=>setAba('fazer')}><${Ic} n="plus"/>Fazer fechamento</button>`}</div>
-  <div className="tabs" style=${{marginBottom:12}}>${[...(pode('pagar')?[['fazer','Fazer fechamento']]:[]),['lista','Fechamentos'],['pendentes','Para fechar'+(pend.length?' ('+pend.length+')':'')],['cobranca','Cobrança']].map(([k,l])=>html`<button key=${k} className=${aba===k?'on':''} onClick=${()=>setAba(k)}>${l}</button>`)}</div>
+  <div className="tabs" style=${{marginBottom:12}}>${[['painel','Painel'],['inad','Inadimplência'+(nInad?' ('+nInad+')':'')],...(pode('pagar')?[['fazer','Fazer fechamento']]:[]),['lista','Fechamentos'],['pendentes','Para fechar'+(pend.length?' ('+pend.length+')':'')],['cobranca','Cobrança']].map(([k,l])=>html`<button key=${k} className=${aba===k?'on':''} onClick=${()=>setAba(k)}>${l}</button>`)}</div>
   ${aba==='fazer'&&pode('pagar')&&html`<${FazerFechamento} key=${preset?preset.k:'f'} preset=${preset} ...${ctx} pm=${pm} demonstrativo=${demonstrativo} verLista=${()=>{setSt('aberto');setAba('lista')}}/>`}
+  ${aba==='painel'&&html`<${PainelFechamentos} ...${ctx} pm=${pm} demonstrativo=${demonstrativo} onPagar=${setPagar} irAba=${setAba} fazerPara=${cid=>{setPreset({k:uid(),cid});setAba('fazer')}}/>`}
+  ${aba==='inad'&&html`<${InadimplenciaFech} ...${ctx} pm=${pm} demonstrativo=${demonstrativo} onPagar=${setPagar}/>`}
   ${aba==='cobranca'&&html`<${Cobranca} ...${ctx}/>`}
   ${aba==='pendentes'&&html`<div className="card"><div className="row pad between" style=${{borderBottom:'1px solid var(--line)'}}><div className="sm mut">Períodos já encerrados (diário, semanal seg–dom, quinzenal 1–15/16–fim, mensal) com pedidos em aberto, dos últimos ${cfg.fechAuto?.dias||45} dias. Vencimento: fim do período + ${cfg.fechPrazo??3} dias.</div>
     ${pode('pagar')&&pend.length>0&&html`<button className="btn p" disabled=${gerando} onClick=${()=>gerarTodos(pend)}>${gerando?'Gerando…':'Gerar todos ('+pend.length+')'}</button>`}</div>
@@ -7289,6 +7292,174 @@ function Fechamentos(ctx){const {db,fechamentos,pedidos,clientes,cfg,pode,me,toa
   ${pagar&&html`<${Modal} title=${'Marcar fechamento #'+pagar.numero+' como pago'} sub=${pagar.clienteNome+' · saldo '+moeda(saldoF(pagar))} onClose=${()=>setPagar(null)}><${PagarFech} onOk=${(fo,d)=>{marcarPago(pagar,fo,d);setPagar(null)}}/><//>`}</div>`}
 function PagarFech({onOk}){const [f,setF]=useState('pix');const [d,setD]=useState(diaSP());return html`<div className="grid g2"><${F} l="Forma"><select className="in" value=${f} onChange=${e=>setF(e.target.value)}>${Object.entries(FORMAS).map(([k,v])=>html`<option key=${k} value=${k}>${v}</option>`)}</select><//><${F} l="Data do pagamento"><input type="date" className="in" value=${d} onChange=${e=>setD(e.target.value)}/><//></div>
  <div className="sm mut" style=${{margin:'10px 0'}}>Registra o pagamento do saldo de cada pedido do fechamento (fica no histórico e pode ser revertido).</div><div className="row" style=${{justifyContent:'flex-end'}}><button className="btn p" onClick=${()=>onOk(f,d)}>Confirmar pagamento</button></div>`}
+/* ---- Painel de fechamentos: visão por semana/quinzena/mês do que está provisionado para receber ----
+   Regra da cobrança (pedido do dono, 04/12/2026): o fechamento é feito na sexta-feira e o cliente paga até a segunda-feira
+   seguinte. A partir da terça fica laranja; da sexta da semana seguinte em diante fica vermelho; depois de 8 dias, inadimplente. */
+const dSem=d=>(new Date(d+'T12:00:00Z').getUTCDay()+6)%7;
+const segDe=d=>addD(d,-dSem(d));
+const sextaDe=d=>addD(segDe(d),4);
+const sextaApos=d=>{const w=dSem(d);return addD(d,w<=4?4-w:11-w)};
+const diaFech=f=>(f.criadoEm?diaSP(f.criadoEm):'')||f.fim||diaSP();
+const limitePgFech=f=>addD(segDe(diaFech(f)),7);
+const NIVEIS_ATRASO=[
+ {k:'prazo',l:'No prazo',cor:'var(--ok)',fundo:'color-mix(in oklab,var(--ok) 12%,transparent)'},
+ {k:'hoje',l:'Vence hoje',cor:'var(--info)',fundo:'color-mix(in oklab,var(--info) 13%,transparent)'},
+ {k:'lar',l:'Atrasado (laranja)',cor:'#f97316',fundo:'color-mix(in oklab,#f97316 15%,transparent)'},
+ {k:'ver',l:'Atrasado (vermelho)',cor:'var(--red2)',fundo:'color-mix(in oklab,var(--red) 15%,transparent)'},
+ {k:'ina',l:'Inadimplente',cor:'light-dark(#991b1b,#f87171)',fundo:'color-mix(in oklab,#7f1d1d 30%,transparent)'}];
+const NIV=Object.fromEntries(NIVEIS_ATRASO.map((n,i)=>[n.k,{...n,i}]));
+function atrasoFech(f,hoje){const lim=limitePgFech(f);const d=diasEntre(lim,hoje)-1;
+ const k=d<0?'prazo':d===0?'hoje':d<=3?'lar':d<=7?'ver':'ina';
+ const txt=d<0?'paga até seg. '+ddmm(lim):d===0?'pagamento vence hoje':d===1?'1 dia de atraso':d+' dias de atraso';return {lim,d,k,txt,...NIV[k]}}
+const MSG_LEMBRETE_FECH='Olá, {cliente}! Tudo bem?\n\nPassando para lembrar do *fechamento #{numero}* ({inicio} a {fim}), no valor de *{saldo}*, com pagamento combinado até {limite}.\n\nChave PIX: {pix}\n\nPIX copia e cola (valor já preenchido):\n{pix_copia}\n\nSe já pagou, por favor desconsidere e nos envie o comprovante. Obrigado!\n\n*{empresa}*';
+const textoLembreteFech=(f,cfg,saldo)=>preencher(cfg.msgLembreteFech||MSG_LEMBRETE_FECH,{cliente:(f.clienteNome||'').split(' ')[0],numero:f.numero,inicio:dBR(f.inicio),fim:dBR(f.fim),saldo:moeda(saldo),limite:dBR(limitePgFech(f)),pix:cfg.empresa.pix||'',pix_copia:cfg.empresa.pix?pixCopiaCola(cfg.empresa,saldo,'FECH'+f.numero):'',empresa:cfg.empresa.nome});
+const MESES_C=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const ultDiaF=d=>{const [y,m]=d.split('-').map(Number);return d.slice(0,8)+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0')};
+const bkDe=(d,m)=>m==='semana'?segDe(d):m==='quinzena'?d.slice(0,8)+(+d.slice(8)<=15?'01':'16'):d.slice(0,8)+'01';
+const bkFim=(k,m)=>m==='semana'?addD(k,6):m==='quinzena'&&k.slice(8)==='01'?k.slice(0,8)+'15':ultDiaF(k);
+const bkProx=(k,m)=>addD(bkFim(k,m),1);
+const bkAnt=(k,m)=>bkDe(addD(k,-1),m);
+const bkLbl=(k,m)=>m==='semana'?'Sexta '+ddmm(addD(k,4)):m==='quinzena'?(k.slice(8)==='01'?'1ª':'2ª')+' quinz. '+MESES_C[+k.slice(5,7)-1]:MESES_C[+k.slice(5,7)-1]+'/'+k.slice(2,4);
+const bkSub=(k,m)=>ddmm(k)+' a '+ddmm(bkFim(k,m));
+const COR_TIPO={pago:'var(--ok)',aberto:'var(--acc)',fechar:'var(--warn)',formacao:'color-mix(in oklab,var(--acc) 35%,var(--soft))',atraso:'var(--red2)'};
+const TIPO_TXT={pago:'Recebido',aberto:'Aguardando pagamento',fechar:'Para fechar',formacao:'Em formação'};
+
+/* Monta todos os itens a receber dos clientes com fechamento: fechamentos abertos, períodos encerrados sem fechamento,
+   períodos em andamento (em formação) e pagamentos recebidos de fechamentos. */
+function itensPainelFech({clientes,pedidos,fechamentos}){const hoje=diaSP();const out=[];const pm={},fm={};for(const p of pedidos)pm[p.id]=p;for(const f of fechamentos)fm[f.id]=f;
+ const saldoF=f=>sum(f.pedidos||[],x=>{const p=pm[x.id];return p?Math.max(0,p.saldo||0):0});const ativos=fechAtivos(fechamentos);
+ const cliDe=id=>clientes.find(c=>c.id===id);
+ for(const f of fechamentos){if(f.status!=='aberto')continue;const s=r2(saldoF(f));if(s<=0.009)continue;const c=cliDe(f.clienteId);
+  out.push({k:'f'+f.id,tipo:'aberto',cid:f.clienteId,nome:f.clienteNome,cond:f.periodicidade||c?.condicao,cli:c,f,valor:s,metros:Number(f.metros)||0,n:(f.pedidos||[]).length,data:sextaDe(diaFech(f)),ini:f.inicio,fim:f.fim,at:atrasoFech(f,hoje),peds:(f.pedidos||[]).map(x=>pm[x.id]).filter(Boolean)})}
+ const g={};for(const p of pedidos){if(p.cancelado||p.interno||!(p.saldo>0.009)||ativos.has(p.id)||!p.dia)continue;const c=respFech(clientes,p.clienteId);if(!c||!PERIODICOS.includes(c.condicao)||c.ativo===false)continue;
+  const [ini,fim]=periodoDe(p.dia,c.condicao);const k=c.id+'|'+ini;(g[k]||(g[k]={cliente:c,inicio:ini,fim,pedidos:[]})).pedidos.push(p)}
+ for(const x of Object.values(g)){const enc=x.fim<hoje;let data=sextaApos(x.fim);if(enc&&data<segDe(hoje))data=sextaDe(hoje);
+  out.push({k:'p'+x.cliente.id+x.inicio,tipo:enc?'fechar':'formacao',cid:x.cliente.id,nome:x.cliente.nome,cond:x.cliente.condicao,cli:x.cliente,grupo:x,valor:r2(sum(x.pedidos,p=>p.saldo)),metros:sum(x.pedidos,p=>(p.totais?.mt||0)+(p.totais?.mu||0)),n:x.pedidos.length,data,ini:x.inicio,fim:x.fim,peds:x.pedidos})}
+ const pg={};for(const p of pedidos)for(const y of p.pagamentos||[]){if(!y.fechamentoId||y.estornado||!y.data)continue;const f=fm[y.fechamentoId];const k=y.fechamentoId+'|'+y.data;
+  const o=pg[k]||(pg[k]={k:'r'+k,tipo:'pago',cid:f?.clienteId||respFech(clientes,p.clienteId)?.id||p.clienteId,nome:f?.clienteNome||p.clienteNome,f,valor:0,metros:0,n:0,data:y.data,forma:y.forma,peds:[]});o.valor=r2(o.valor+(Number(y.valor)||0));o.n++;o.peds.push(p)}
+ for(const o of Object.values(pg)){const c=cliDe(o.cid);o.cli=c;o.cond=o.f?.periodicidade||c?.condicao;out.push(o)}
+ return out}
+/* Pedidos em aberto de quem paga por pedido (sem fechamento) — só o total, a cobrança fica na aba Cobrança */
+function avulsosAbertos(clientes,pedidos){const per=new Set(clientes.filter(c=>PERIODICOS.includes(respFech(clientes,c.id)?.condicao)).map(c=>c.id));let v=0,n=0;const cl=new Set();
+ for(const p of pedidos){if(p.cancelado||p.interno||!(p.saldo>0.009)||per.has(p.clienteId)||p.clienteId==='c-loja-propria')continue;v+=p.saldo;n++;cl.add(p.clienteId)}return {v:r2(v),n,cli:cl.size}}
+
+const KpiF=({t,v,s,cor,onClick,ativo})=>html`<button className="card kpi" onClick=${onClick} style=${{textAlign:'left',font:'inherit',color:'inherit',cursor:onClick?'pointer':'default',borderColor:ativo?'var(--acc)':undefined,boxShadow:ativo?'0 0 0 2px color-mix(in oklab,var(--acc) 25%,transparent)':undefined}}>
+ <div className="t" style=${{display:'flex',gap:6,alignItems:'center'}}>${cor&&html`<span className="dot" style=${{background:cor}}></span>`}${t}</div><div className="v tab">${v}</div>${s&&html`<div className="sm mut">${s}</div>`}</button>`;
+
+function PainelFechamentos(ctx){const {db,clientes,pedidos,fechamentos,cfg,pode,me,toast,abrir,pm,demonstrativo,onPagar,fazerPara,irAba}=ctx;const hoje=diaSP();
+ const [modo,setModo]=useState('semana');const [bk,setBk]=useState(null);const [tudo,setTudo]=useState(false);const [per,setPer]=useState('todos');const [st,setSt]=useState('todos');const [q,setQ]=useState('');const [abre,setAbre]=useState(null);const [gerando,setGerando]=useState(false);const [fila,setFila]=useState(null);
+ const itens=useMemo(()=>itensPainelFech({clientes,pedidos,fechamentos}),[clientes,pedidos,fechamentos]);
+ const atual=bkDe(hoje,modo);const sel=bk&&bk.m===modo?bk.k:atual;
+ const doPer=it=>per==='todos'||(it.cond||'')===per;
+ const base=itens.filter(doPer);
+ const naJanela=it=>tudo?it.tipo!=='pago'||bkDe(it.data,modo)===atual:bkDe(it.data,modo)===sel||(sel===atual&&it.tipo==='aberto'&&bkDe(it.data,modo)<atual);
+ const escopo=base.filter(naJanela);
+ const tot=t=>r2(sum(escopo.filter(i=>i.tipo===t),i=>i.valor));
+ const vRec=tot('pago'),vAb=tot('aberto'),vFe=tot('fechar'),vFo=tot('formacao');const vPrev=r2(vAb+vFe+vFo);const pct=vRec+vPrev>0?Math.round(vRec/(vRec+vPrev)*100):0;
+ const atrasados=base.filter(i=>i.tipo==='aberto'&&i.at.d>0);const vAtr=r2(sum(atrasados,i=>i.valor));const cliAtr=new Set(atrasados.map(i=>i.cid)).size;
+ const geralAberto=r2(sum(base.filter(i=>i.tipo!=='pago'),i=>i.valor));const av=useMemo(()=>avulsosAbertos(clientes,pedidos),[clientes,pedidos]);
+ /* linha do tempo: 4 períodos para trás, o atual e 4 para frente */
+ const cols=useMemo(()=>{let k=atual;for(let i=0;i<4;i++)k=bkAnt(k,modo);const L=[];for(let i=0;i<9;i++){L.push(k);k=bkProx(k,modo)}return L},[atual,modo]);
+ const porCol=useMemo(()=>Object.fromEntries(cols.map(k=>{const its=base.filter(i=>bkDe(i.data,modo)===k);const o={pago:0,aberto:0,atraso:0,fechar:0,formacao:0};for(const i of its){if(i.tipo==='aberto'&&i.at.d>0)o.atraso+=i.valor;else o[i.tipo]+=i.valor}o.tot=o.pago+o.aberto+o.atraso+o.fechar+o.formacao;return [k,o]})),[cols,base,modo]);
+ const maxCol=Math.max(1,...Object.values(porCol).map(o=>o.tot));
+ const filtroSt=i=>st==='todos'?i.tipo!=='pago':st==='atraso'?i.tipo==='aberto'&&i.at.d>0:i.tipo===st;
+ const vis=escopo.filter(filtroSt).filter(i=>!q||norm(i.nome).includes(norm(q)));
+ const cards=useMemo(()=>{const m={};for(const i of vis){const o=m[i.cid]||(m[i.cid]={cid:i.cid,nome:i.nome,cli:i.cli,cond:i.cond,itens:[],aberto:0,rec:0,pior:-1,at:null});o.itens.push(i);if(i.tipo==='pago')o.rec+=i.valor;else o.aberto+=i.valor;
+  if(i.tipo==='aberto'&&i.at.i>o.pior){o.pior=i.at.i;o.at=i.at}if(i.tipo==='aberto'&&o.at&&i.at.i===o.at.i&&i.at.d>o.at.d)o.at=i.at}
+  const ord={aberto:0,fechar:1,formacao:2,pago:3};for(const o of Object.values(m))o.itens.sort((a,b)=>ord[a.tipo]-ord[b.tipo]||a.data.localeCompare(b.data));
+  return Object.values(m).sort((a,b)=>(b.at?b.at.d:-99)-(a.at?a.at.d:-99)||b.aberto-a.aberto||a.nome.localeCompare(b.nome))},[vis]);
+ const paraFechar=escopo.filter(i=>i.tipo==='fechar'&&doPer(i));const paraCobrar=escopo.filter(i=>i.tipo==='aberto');
+ const fecharItens=async L=>{if(!L.length)return;setGerando(true);let n=0;try{for(const i of L){if(await gerarFechamento(db,i.grupo,fechamentos,cfg,me,false))n++}toast(n+' fechamento(s) gerado(s)'+(n<L.length?' · '+(L.length-n)+' já existiam':''))}catch(e){toast('Erro: '+(e.message||e.code),1)}finally{setGerando(false)}};
+ const marcarCob=async f=>{try{const c={em:new Date().toISOString(),por:me};await db.doc('fechamentos/'+f.id).update({ultimaCobranca:c.em,cobrancas:[...(f.cobrancas||[]),c]})}catch(e){}};
+ const waCob=i=>{const w=(i.cli||clientes.find(c=>c.id===i.cid)||{}).whatsapp;return waLink(w,i.at&&i.at.d>0?textoLembreteFech(i.f,cfg,i.valor):textoFechamento(i.f,cfg,pm))};
+ const chip=(on,lbl,fn,cor)=>html`<button key=${lbl} className=${'btn sm'+(on?' p':'')} onClick=${fn} style=${!on&&cor?{borderColor:cor,color:cor}:null}>${lbl}</button>`;
+ const tagTipo=i=>i.tipo==='aberto'?html`<span className="badge" style=${{background:i.at.fundo,color:i.at.cor}}>${i.at.d>0?i.at.txt:'Aguardando · '+i.at.txt}</span>`:i.tipo==='fechar'?html`<${Badge} c="b-warn">Para fechar<//>`:i.tipo==='formacao'?html`<${Badge} c="b-vio">Em formação<//>`:html`<${Badge} c="b-ok">Recebido ${ddmm(i.data)}<//>`;
+ return html`<div className="pfech" style=${{display:'grid',gap:14}}>
+  <style>${'.pfech a.btn,.pinad a.btn{text-decoration:none}.pf-top{display:grid;grid-template-columns:minmax(300px,1.15fr) minmax(0,2.6fr);gap:12px}.pf-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:12px}@media(max-width:900px){.pf-top{grid-template-columns:minmax(0,1fr)}}'}</style>
+  <div className="card pad row between" style=${{gap:10}}>
+   <div className="row" style=${{gap:6}}><span className="sm mut b">Visão</span>${[['semana','Semanal'],['quinzena','Quinzenal'],['mes','Mensal']].map(([k,l])=>chip(modo===k&&!tudo,l,()=>{setModo(k);setTudo(false);setBk(null)}))}${chip(tudo,'Tudo em aberto',()=>setTudo(!tudo))}</div>
+   <div className="row" style=${{gap:6}}><span className="sm mut b">Clientes</span>${[['todos','Todos'],['semanal','Semanais'],['quinzenal','Quinzenais'],['mensal','Mensais'],['diario','Diários']].map(([k,l])=>chip(per===k,l,()=>setPer(k)))}</div></div>
+
+  <div className="pf-top">
+   <div className="card kpi hero" style=${{display:'flex',flexDirection:'column',justifyContent:'space-between',gap:14,padding:'18px 20px'}}>
+    <div><div className="t">${tudo?'Total provisionado em aberto':'Previsto para receber · '+(modo==='semana'?'semana da ':'')+bkLbl(sel,modo)}</div>
+     <div className="tab" style=${{fontSize:'clamp(28px,3.4vw,40px)',fontWeight:700,letterSpacing:'-.02em',marginTop:4}}>${moeda(vPrev)}</div>
+     <div className="mut sm">${tudo?'todos os períodos':bkSub(sel,modo)} · ${new Set(escopo.filter(i=>i.tipo!=='pago').map(i=>i.cid)).size} clientes</div></div>
+    <div><div className="row between sm" style=${{marginBottom:6}}><span>Recebido ${moeda(vRec)}</span><b>${pct}%</b></div><div className="hbar" style=${{background:'#26262b'}}><i style=${{width:pct+'%'}}></i></div>
+     <div className="row sm mut" style=${{marginTop:10,gap:14}}><span><b style=${{color:'#d23fc2'}}>●</b> Fechado ${moeda(vAb)}</span><span><b style=${{color:'#fbbf24'}}>●</b> A fechar ${moeda(vFe)}</span><span><b style=${{color:'#a1a1aa'}}>●</b> Em formação ${moeda(vFo)}</span></div></div></div>
+   <div className="pf-kpis"><${KpiF} t="Aguardando pagamento" v=${moeda(vAb)} s=${escopo.filter(i=>i.tipo==='aberto').length+' fechamento(s) feitos'} cor=${COR_TIPO.aberto} ativo=${st==='aberto'} onClick=${()=>setSt(st==='aberto'?'todos':'aberto')}/>
+   <${KpiF} t="Para fechar agora" v=${moeda(vFe)} s=${paraFechar.length+' período(s) já encerrados'} cor=${COR_TIPO.fechar} ativo=${st==='fechar'} onClick=${()=>setSt(st==='fechar'?'todos':'fechar')}/>
+   <${KpiF} t="Em formação" v=${moeda(vFo)} s="pedidos do período que ainda não fechou" cor=${COR_TIPO.formacao} ativo=${st==='formacao'} onClick=${()=>setSt(st==='formacao'?'todos':'formacao')}/>
+   <${KpiF} t="Recebido" v=${moeda(vRec)} s=${tudo?'neste período':bkSub(sel,modo)} cor=${COR_TIPO.pago} ativo=${st==='pago'} onClick=${()=>setSt(st==='pago'?'todos':'pago')}/>
+   <${KpiF} t="Em atraso (inadimplência)" v=${html`<span style=${{color:vAtr>0?'var(--red2)':''}}>${moeda(vAtr)}</span>`} s=${cliAtr+' cliente(s) · ver inadimplência →'} cor="var(--red2)" onClick=${()=>irAba('inad')}/>
+   <${KpiF} t="Total em aberto (todos)" v=${moeda(r2(geralAberto+av.v))} s=${'fechamentos '+moeda(geralAberto)+' · avulsos '+moeda(av.v)}/>
+   <${KpiF} t="Avulsos (cobrança por pedido)" v=${moeda(av.v)} s=${av.cli+' cliente(s) · ver cobrança →'} onClick=${()=>irAba('cobranca')}/></div></div>
+
+  ${!tudo&&html`<div className="card pad"><div className="row between" style=${{marginBottom:6}}><h2>${modo==='semana'?'Semanas de fechamento':modo==='quinzena'?'Quinzenas':'Meses'}</h2>
+   <div className="row sm mut" style=${{gap:12}}>${[['pago','Recebido'],['aberto','Aguardando'],['atraso','Em atraso'],['fechar','Para fechar'],['formacao','Em formação']].map(([k,l])=>html`<span key=${k} className="row" style=${{gap:5}}><span className="dot" style=${{background:COR_TIPO[k]}}></span>${l}</span>`)}</div></div>
+   <div style=${{display:'grid',gridTemplateColumns:'repeat(9,minmax(64px,1fr))',gap:8,overflowX:'auto'}}>${cols.map(k=>{const o=porCol[k];const on=k===sel;return html`<button key=${k} onClick=${()=>setBk({m:modo,k})} title=${bkSub(k,modo)} style=${{border:'1px solid '+(on?'var(--acc)':'var(--line)'),background:on?'color-mix(in oklab,var(--acc) 7%,var(--card))':'transparent',borderRadius:11,padding:'8px 6px',cursor:'pointer',font:'inherit',color:'inherit',display:'flex',flexDirection:'column',gap:6}}>
+    <div style=${{height:110,display:'flex',flexDirection:'column',justifyContent:'flex-end'}}><div style=${{display:'flex',flexDirection:'column-reverse',height:Math.max(o.tot?3:0,o.tot/maxCol*110)+'px',borderRadius:5,overflow:'hidden'}}>${['pago','aberto','atraso','fechar','formacao'].map(t=>o[t]>0&&html`<span key=${t} style=${{flex:o[t],background:COR_TIPO[t]}}></span>`)}</div></div>
+    <div className="tab b sm">${o.tot?moeda(o.tot).replace(/,\d\d$/,''):'—'}</div><div className="sm" style=${{fontWeight:k===atual?700:500,color:k===atual?'var(--acc)':'var(--mut)'}}>${k===atual?(modo==='semana'?'Esta semana':'Atual'):bkLbl(k,modo)}</div></button>`})}</div></div>`}
+
+  <div className="card"><div className="row pad between" style=${{borderBottom:'1px solid var(--line)',gap:10}}>
+   <div className="row" style=${{gap:6}}>${[['todos','A receber'],['atraso','Em atraso'],['aberto','Aguardando'],['fechar','Para fechar'],['formacao','Em formação'],['pago','Recebidos']].map(([k,l])=>chip(st===k,l+' ('+new Set(escopo.filter(i=>(k==='todos'?i.tipo!=='pago':k==='atraso'?i.tipo==='aberto'&&i.at.d>0:i.tipo===k)).map(i=>i.cid)).size+')',()=>setSt(k),k==='atraso'?'var(--red2)':null))}</div>
+   <div className="row" style=${{gap:6}}><input className="in" style=${{width:180,minHeight:34,fontSize:14}} placeholder="Filtrar cliente (opcional)" value=${q} onChange=${e=>setQ(e.target.value)}/>
+    ${pode('pagar')&&paraFechar.length>0&&html`<button className="btn sm p" disabled=${gerando} onClick=${()=>fecharItens(paraFechar)}>${gerando?'Gerando…':'Fechar todos ('+paraFechar.length+')'}</button>`}
+    ${paraCobrar.length>0&&html`<button className="btn sm" onClick=${()=>setFila({i:0,L:[...paraCobrar].sort((a,b)=>b.at.d-a.at.d)})}><${Ic} n="wa" s=${14}/>Cobrar em sequência (${paraCobrar.length})</button>`}</div></div>
+   ${cards.length===0?html`<${Empty} t="Nada por aqui" s=${st==='pago'?'Nenhum recebimento de fechamento neste período.':'Nenhum valor a receber neste filtro.'}/>`:html`<div className="pad" style=${{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(310px,1fr))',gap:12}}>
+    ${cards.map(c=>{const cor=c.at?c.at.cor:c.itens.some(i=>i.tipo==='fechar')?'var(--warn)':c.itens.every(i=>i.tipo==='pago')?'var(--ok)':'var(--line)';const ex=abre===c.cid;const fe=c.itens.filter(i=>i.tipo==='fechar');
+     return html`<div key=${c.cid} className="card" style=${{borderLeft:'4px solid '+cor,display:'flex',flexDirection:'column'}}>
+      <div style=${{padding:'12px 14px 8px',cursor:'pointer'}} onClick=${()=>setAbre(ex?null:c.cid)}>
+       <div className="row between" style=${{flexWrap:'nowrap',alignItems:'flex-start'}}><div style=${{minWidth:0}}><div className="b" style=${{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>${c.nome}</div><div className="sm mut">${CONDICOES[c.cond]||'—'}${c.cli?.whatsapp?' · '+fone(c.cli.whatsapp):''}</div></div>
+        <div style=${{textAlign:'right'}}><div className="tab b" style=${{fontSize:20}}>${moeda(c.aberto||c.rec)}</div><div className="sm mut">${c.aberto?'a receber':'recebido'}</div></div></div>
+       <div className="row" style=${{gap:5,marginTop:8}}>${c.itens.slice(0,3).map(i=>html`<span key=${i.k}>${tagTipo(i)}</span>`)}${c.itens.length>3&&html`<span className="sm mut">+${c.itens.length-3}</span>`}</div></div>
+      ${ex&&html`<div style=${{borderTop:'1px solid var(--line)',padding:'6px 14px'}}>${c.itens.map(i=>html`<div key=${i.k} style=${{padding:'8px 0',borderBottom:'1px dashed var(--line)'}}>
+        <div className="row between"><div className="sm"><b>${i.f?'Fechamento #'+i.f.numero:'Período'}</b> · ${dBR(i.ini||i.f?.inicio)} a ${dBR(i.fim||i.f?.fim)}${i.tipo!=='pago'?' · '+i.n+' ped. · '+num(i.metros)+' m':''}</div><b className="tab sm">${moeda(i.valor)}</b></div>
+        <div className="row between" style=${{marginTop:4}}>${tagTipo(i)}<div className="row" style=${{gap:4}}>
+         ${i.tipo==='aberto'&&html`<span className="row" style=${{gap:4}}>${(()=>{const w=waCob(i);return w&&html`<a className="btn sm" href=${w} target="_blank" rel="noreferrer" onClick=${()=>marcarCob(i.f)} title="Cobrar no WhatsApp"><${Ic} n="wa" s=${14}/></a>`})()}<button className="btn sm" title="PDF" onClick=${()=>demonstrativo(i.f)}><${Ic} n="dl" s=${14}/></button>${pode('pagar')&&html`<button className="btn sm p" onClick=${()=>onPagar(i.f)}>Recebido</button>`}</span>`}
+         ${i.tipo==='fechar'&&pode('pagar')&&html`<button className="btn sm p" disabled=${gerando} onClick=${()=>fecharItens([i])}>Fechar</button>`}</div></div>
+        ${i.tipo!=='pago'&&html`<div className="row" style=${{gap:4,marginTop:6}}>${(i.peds||[]).slice(0,12).map(p=>html`<button key=${p.id} className="badge" style=${{border:0,cursor:'pointer'}} title=${dBR(p.dia)+' · '+moeda(p.total)} onClick=${()=>abrir('pedido',p.id)}>#${p.numero}</button>`)}${(i.peds||[]).length>12&&html`<span className="sm mut">+${i.peds.length-12}</span>`}</div>`}</div>`)}</div>`}
+      <div className="row" style=${{gap:6,padding:'8px 14px 12px',marginTop:'auto'}}>
+       ${(()=>{const a=c.itens.find(i=>i.tipo==='aberto');if(!a)return null;const w=waCob(a);return html`<span className="row" style=${{gap:6,display:'contents'}}>${w&&html`<a className="btn sm p" href=${w} target="_blank" rel="noreferrer" onClick=${()=>marcarCob(a.f)}><${Ic} n="wa" s=${14}/>${a.at.d>0?'Cobrar':'Enviar'}</a>`}${pode('pagar')&&html`<button className="btn sm" onClick=${()=>onPagar(a.f)}>Recebido</button>`}</span>`})()}
+       ${fe.length>0&&pode('pagar')&&html`<button className="btn sm p" disabled=${gerando} onClick=${()=>fecharItens(fe)}>Fechar agora${fe.length>1?' ('+fe.length+')':''}</button>`}
+       ${pode('pagar')&&c.itens.some(i=>i.tipo!=='pago')&&html`<button className="btn sm" title="Abrir o fechamento manual já com este cliente" onClick=${()=>fazerPara(c.cid)}>Fechamento manual</button>`}
+       <button className="btn sm" style=${{marginLeft:'auto'}} onClick=${()=>setAbre(ex?null:c.cid)}>${ex?'Menos':'Detalhes'}</button></div></div>`})}</div>`}</div>
+  <div className="sm mut">Como funciona: o período do cliente (semanal seg–dom, quinzenal, mensal ou diário) entra na sexta-feira seguinte ao seu fim. O cliente paga até a segunda-feira depois da sexta do fechamento; a partir de terça fica laranja, a partir da sexta seguinte vermelho, e com mais de 8 dias vira inadimplente.</div>
+  ${fila&&(()=>{const i=fila.L[fila.i];const w=i&&waCob(i);return html`<${Modal} title=${'Cobrar em sequência · '+(fila.i+1)+' de '+fila.L.length} sub="Abra o WhatsApp de cada cliente e passe para o próximo." onClose=${()=>setFila(null)}>
+   ${i?html`<div style=${{display:'grid',gap:10}}><div className="row between"><div><b style=${{fontSize:17}}>${i.nome}</b><div className="sm mut">Fechamento #${i.f.numero} · ${dBR(i.f.inicio)} a ${dBR(i.f.fim)}</div></div><div style=${{textAlign:'right'}}><div className="b tab" style=${{fontSize:22}}>${moeda(i.valor)}</div>${tagTipo(i)}</div></div>
+    <pre className="sm" style=${{whiteSpace:'pre-wrap',background:'var(--soft)',padding:10,borderRadius:9,maxHeight:220,overflow:'auto',margin:0,fontFamily:'inherit'}}>${i.at.d>0?textoLembreteFech(i.f,cfg,i.valor):textoFechamento(i.f,cfg,pm)}</pre>
+    <div className="row" style=${{justifyContent:'flex-end',gap:8}}><button className="btn" disabled=${fila.i===0} onClick=${()=>setFila({...fila,i:fila.i-1})}>Anterior</button>${w?html`<a className="btn p" href=${w} target="_blank" rel="noreferrer" onClick=${()=>{marcarCob(i.f);setTimeout(()=>setFila(x=>x&&{...x,i:x.i+1}),300)}}><${Ic} n="wa" s=${15}/>Abrir WhatsApp e ir para o próximo</a>`:html`<span className="sm mut">Sem WhatsApp cadastrado</span>`}<button className="btn" onClick=${()=>setFila({...fila,i:fila.i+1})}>Pular</button></div></div>`:html`<${Empty} t="Cobranças concluídas" s=${fila.L.length+' cliente(s) na lista.'} a=${html`<button className="btn p" onClick=${()=>setFila(null)}>Fechar</button>`}/>`}<//>`})()}
+ </div>`}
+
+/* ---- Inadimplência: fechamentos feitos e não pagos, com cor pelo atraso e lembrete de cobrança ---- */
+function InadimplenciaFech(ctx){const {db,clientes,pedidos,fechamentos,cfg,pode,me,abrir,pm,demonstrativo,onPagar}=ctx;const hoje=diaSP();const [niv,setNiv]=useState('atraso');const [q,setQ]=useState('');const [porCli,setPorCli]=useState(false);
+ const itens=useMemo(()=>itensPainelFech({clientes,pedidos,fechamentos}).filter(i=>i.tipo==='aberto').sort((a,b)=>b.at.d-a.at.d||b.valor-a.valor),[clientes,pedidos,fechamentos]);
+ const cobradoHoje=f=>f.ultimaCobranca&&diaSP(f.ultimaCobranca)===hoje;
+ const marcarCob=async f=>{try{const c={em:new Date().toISOString(),por:me};await db.doc('fechamentos/'+f.id).update({ultimaCobranca:c.em,cobrancas:[...(f.cobrancas||[]),c]})}catch(e){}};
+ const resumo=NIVEIS_ATRASO.map(n=>{const L=itens.filter(i=>i.at.k===n.k);return {...n,n:L.length,v:r2(sum(L,i=>i.valor)),cli:new Set(L.map(i=>i.cid)).size}});
+ const L=itens.filter(i=>niv==='todos'||(niv==='atraso'?i.at.d>0:i.at.k===niv)).filter(i=>!q||norm(i.nome).includes(norm(q)));
+ const lembrar=itens.filter(i=>i.at.d>0&&!cobradoHoje(i.f));
+ const grupos=useMemo(()=>{const m={};for(const i of L){const o=m[i.cid]||(m[i.cid]={cid:i.cid,nome:i.nome,cli:i.cli,v:0,its:[],pior:i.at});o.v+=i.valor;o.its.push(i);if(i.at.d>o.pior.d)o.pior=i.at}return Object.values(m).sort((a,b)=>b.pior.d-a.pior.d||b.v-a.v)},[L]);
+ const wa=i=>waLink((i.cli||{}).whatsapp,i.at.d>0?textoLembreteFech(i.f,cfg,i.valor):textoFechamento(i.f,cfg,pm));
+ const acoes=i=>{const w=wa(i);return html`<div className="row nw" style=${{gap:4,justifyContent:'flex-end'}}>${w?html`<a className=${'btn sm'+(i.at.d>0&&!cobradoHoje(i.f)?' p':'')} href=${w} target="_blank" rel="noreferrer" onClick=${()=>marcarCob(i.f)}><${Ic} n="wa" s=${14}/>${i.at.d>0?'Cobrar':'Enviar'}</a>`:html`<span className="sm mut">sem WhatsApp</span>`}
+  <button className="btn sm" title="PDF do fechamento" onClick=${()=>demonstrativo(i.f)}><${Ic} n="dl" s=${14}/></button>${pode('pagar')&&html`<button className="btn sm" onClick=${()=>onPagar(i.f)}>Recebido</button>`}</div>`};
+ const ultCob=f=>f.ultimaCobranca?html`<span className=${cobradoHoje(f)?'':'mut'}>${cobradoHoje(f)?'✓ hoje':dhBR(f.ultimaCobranca)}${(f.cobrancas||[]).length>1?' · '+f.cobrancas.length+'x':''}</span>`:html`<span className="mut">nunca</span>`;
+ return html`<div className="pinad" style=${{display:'grid',gap:14}}>
+  <div className="grid g6" style=${{gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))'}}>${resumo.map(n=>html`<button key=${n.k} className="card kpi" onClick=${()=>setNiv(niv===n.k?'atraso':n.k)} style=${{textAlign:'left',font:'inherit',color:'inherit',cursor:'pointer',borderTop:'4px solid '+n.cor,boxShadow:niv===n.k?'0 0 0 2px '+n.cor:undefined}}>
+   <div className="t">${n.l}</div><div className="v tab" style=${{color:n.k==='prazo'?'':n.cor}}>${moeda(n.v)}</div><div className="sm mut">${n.cli} cliente(s) · ${n.n} fech.</div></button>`)}</div>
+  ${lembrar.length>0&&html`<div className="card pad row" style=${{gap:10,borderColor:'#f97316',background:'color-mix(in oklab,#f97316 8%,var(--card))'}}><${Ic} n="alert" s=${20}/><div style=${{flex:1}}><b>Lembrete: ${new Set(lembrar.map(i=>i.cid)).size} cliente(s) em atraso ainda não foram cobrados hoje</b><div className="sm mut">${moeda(sum(lembrar,i=>i.valor))} · ${[...new Set(lembrar.map(i=>i.nome))].slice(0,6).join(', ')}${new Set(lembrar.map(i=>i.cid)).size>6?'…':''}</div></div><button className="btn sm" onClick=${()=>setNiv('atraso')}>Ver</button></div>`}
+  <div className="card"><div className="row pad between" style=${{borderBottom:'1px solid var(--line)',gap:8}}>
+   <div className="row" style=${{gap:6}}>${[['atraso','Em atraso'],['todos','Todos não pagos'],...NIVEIS_ATRASO.map(n=>[n.k,n.l])].map(([k,l])=>html`<button key=${k} className=${'btn sm'+(niv===k?' p':'')} onClick=${()=>setNiv(k)}>${l}</button>`)}</div>
+   <div className="row" style=${{gap:6}}><label className="row sm" style=${{gap:5}}><input type="checkbox" checked=${porCli} onChange=${e=>setPorCli(e.target.checked)}/>Agrupar por cliente</label><input className="in" style=${{width:180,minHeight:34,fontSize:14}} placeholder="Filtrar cliente" value=${q} onChange=${e=>setQ(e.target.value)}/></div></div>
+   ${L.length===0?html`<${Empty} t=${niv==='atraso'?'Nenhum cliente em atraso':'Nada neste filtro'} s="Todos os fechamentos estão em dia."/>`:porCli?html`<div className="scroll"><table><thead><tr><th>Cliente</th><th>Situação</th><th className="r">Fechamentos</th><th>Pagar até (mais antigo)</th><th className="r">Total devido</th><th></th></tr></thead><tbody>
+    ${grupos.map(g=>html`<tr key=${g.cid} style=${{boxShadow:'inset 4px 0 0 '+g.pior.cor}}><td><b>${g.nome}</b><div className="sm mut">${g.cli?.whatsapp?fone(g.cli.whatsapp):'sem WhatsApp'}</div></td><td><span className="badge" style=${{background:g.pior.fundo,color:g.pior.cor}}>${g.pior.txt}</span></td><td className="r tab">${g.its.map(i=>'#'+i.f.numero).join(', ')}</td><td className="sm">${dBR(g.its.reduce((a,i)=>i.at.lim<a?i.at.lim:a,g.its[0].at.lim))}</td><td className="r tab b">${moeda(g.v)}</td><td>${acoes(g.its[0])}</td></tr>`)}</tbody></table></div>`
+   :html`<div className="scroll"><table><thead><tr><th>Cliente</th><th>Fechamento</th><th>Fechado em</th><th>Pagar até</th><th>Situação</th><th className="r">Saldo</th><th>Última cobrança</th><th></th></tr></thead><tbody>
+    ${L.map(i=>html`<tr key=${i.k} style=${{boxShadow:'inset 4px 0 0 '+i.at.cor,background:i.at.d>0?i.at.fundo.replace(/1[35]%|30%/,'5%'):undefined}}><td><b>${i.nome}</b><div className="sm mut">${CONDICOES[i.cond]||''}</div></td>
+     <td className="sm"><b>#${i.f.numero}</b> · ${dBR(i.f.inicio)} a ${dBR(i.f.fim)}<div className="row" style=${{gap:3,marginTop:3}}>${i.peds.slice(0,6).map(p=>html`<button key=${p.id} className="badge" style=${{border:0,cursor:'pointer'}} onClick=${()=>abrir('pedido',p.id)}>#${p.numero}</button>`)}${i.peds.length>6&&html`<span className="sm mut">+${i.peds.length-6}</span>`}</div></td>
+     <td className="sm nw">${dBR(diaFech(i.f))}</td><td className="sm nw">${dBR(i.at.lim)}</td><td><span className="badge" style=${{background:i.at.fundo,color:i.at.cor}}>${i.at.txt}</span></td>
+     <td className="r tab b">${moeda(i.valor)}</td><td className="sm">${ultCob(i.f)}${i.at.d>0&&!cobradoHoje(i.f)&&html`<div style=${{color:'#f97316',fontWeight:600}}>cobrar hoje</div>`}</td><td>${acoes(i)}</td></tr>`)}</tbody>
+    <tfoot><tr><td colSpan="5" className="b">${L.length} fechamento(s) · ${new Set(L.map(i=>i.cid)).size} cliente(s)</td><td className="r tab b">${moeda(sum(L,i=>i.valor))}</td><td colSpan="2"></td></tr></tfoot></table></div>`}</div>
+  <div className="sm mut">Regra: fechamento feito na sexta, pagamento até a segunda-feira seguinte. Terça a quinta = laranja · sexta a segunda = vermelho · mais de 8 dias = inadimplente. "Cobrar" abre o WhatsApp com o lembrete e o PIX copia e cola já com o valor, e registra a data da cobrança.</div></div>`}
 /* ---- fazer fechamento: escolhe cliente + período e fecha com um clique ---- */
 function periodoFech(k,ref){const d=ref||diaSP();const dw=(new Date(d+'T12:00:00').getDay()+6)%7;const seg=addD(d,-dw);const m=d.slice(0,8);const ult=x=>{const [y,mm]=x.split('-').map(Number);return x.slice(0,8)+String(new Date(y,mm,0).getDate()).padStart(2,'0')};
  const mp=(()=>{const [y,mm]=d.split('-').map(Number);const dt=new Date(y,mm-2,1);return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-01'})();
@@ -7304,7 +7475,7 @@ function FazerFechamento({db,clientes,pedidos,fechamentos,cfg,me,toast,pm,demons
  const fechDe=useMemo(()=>{const m={};for(const f of fechamentos)if(f.status!=='cancelado')for(const p of f.pedidos||[])m[p.id]=f;return m},[fechamentos]);
  const abertoCli=useMemo(()=>{const m={};for(const p of pedidos)if(!p.cancelado&&p.saldo>0&&!fechDe[p.id]&&p.clienteId){const k=(respFech(clientes,p.clienteId)||{id:p.clienteId}).id;const x=m[k]||(m[k]={n:0,v:0});x.n++;x.v+=p.saldo}return m},[pedidos,fechDe,clientes]);
  const cliOpts=useMemo(()=>clientes.filter(c=>c.ativo!==false&&c.id!=='c-loja-propria').map(c=>({...c,ab:abertoCli[c.id]})).filter(c=>!q||norm(c.nome).includes(norm(q))||dig(String(c.whatsapp||'')).includes(dig(q)||'#')).sort((a,b)=>(b.ab?1:0)-(a.ab?1:0)||String(a.nome).localeCompare(String(b.nome))).slice(0,40),[clientes,abertoCli,q]);
- useEffect(()=>{if(cli0&&fechAbCli(cli0.id).length){const r=tudoAberto(cli0.id);setPer('tudo');setIni(r[0]);setFim(r[1])}},[]);
+ useEffect(()=>{if(cli0){const r=tudoAberto(cli0.id);setPer('tudo');setIni(r[0]);setFim(r[1])}},[]);
  const cli=clientes.find(c=>c.id===cid);const abCli=cid?fechAbCli(cid):[];const abIds=new Set(abCli.map(f=>f.id));const grupo=useMemo(()=>grupoFech(clientes,cid),[clientes,cid]);const vinc=clientes.filter(c=>grupo.has(c.id)&&c.id!==cid);
  const livre=p=>p.saldo>0&&(!fechDe[p.id]||(juntar&&abIds.has(fechDe[p.id].id)));
  const doPer=pedidos.filter(p=>grupo.has(p.clienteId)&&!p.cancelado&&p.dia>=ini&&p.dia<=fim).sort((a,b)=>a.dia.localeCompare(b.dia)||a.numero-b.numero);
