@@ -7204,7 +7204,7 @@ async function baixarPdfHtml(h,arquivo){const lib=await carregarPdf();const css=
  const corpo=h.replace(/^[\s\S]*?<\/style>/,'').replace(/<\/?(html|body)[^>]*>/g,'');const box=document.createElement('div');box.style.cssText='position:fixed;left:-10000px;top:0;width:760px;background:#fff;color:#111';
  box.innerHTML='<style>'+css+'.pdf-doc{margin:0!important;padding:4px 6px;background:#fff;color:#111}.pdf-doc tr{page-break-inside:avoid}</style><div class="pdf-doc">'+corpo+'</div>';document.body.appendChild(box);
  try{await Promise.all([...box.querySelectorAll('img')].map(im=>im.complete?0:new Promise(r=>{im.onload=im.onerror=r})));
-  await lib().set({margin:[10,9,12,9],filename:arquivo,image:{type:'jpeg',quality:0.95},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],avoid:'tr'}}).from(box.querySelector('.pdf-doc')).save()}
+  await lib().set({margin:[10,9,12,9],filename:arquivo,image:{type:'jpeg',quality:0.95},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',scrollX:0,scrollY:0},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],avoid:'tr'}}).from(box.querySelector('.pdf-doc')).save()}
  finally{box.remove()}}
 function porClienteFech(f,pedidosM){const g={};for(const x of f.pedidos||[]){const p=pedidosM[x.id];const nome=x.clienteNome||p?.clienteNome||f.clienteNome||'';const k=x.clienteId||p?.clienteId||nome;(g[k]||(g[k]={nome,itens:[],metros:0,valor:0})).itens.push(x);g[k].metros+=Number(x.metros||0);g[k].valor+=Number(p?p.total:x.valor)||0}
  return Object.values(g).sort((a,b)=>a.nome.localeCompare(b.nome))}
