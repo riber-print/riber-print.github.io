@@ -3394,13 +3394,116 @@ function CotarFrete({cfg,cli,t,cep,onClose,onEscolher}){const F0={...FRETE_PADRA
   <//>`}
 
 /* ---- pedido com artes feito pela equipe: PNGs + cliente + entrega, igual ao link dos clientes ---- */
-function MontagemPedido({p,cfg,toast}){const [urls,setUrls]=useState({});
+function MontagemPedido({p,cfg,toast,onEditar}){const [urls,setUrls]=useState({});
  useEffect(()=>{if(!window.RP_SB||!window.RP_SB.storage)return;let vivo=true;(async()=>{const o={};for(const a of p.arquivos||[]){if(!a.path)continue;try{const u=await urlArte(a);if(u)o[a.path]=u}catch(e){}}if(vivo)setUrls(o)})();return()=>{vivo=false}},[p.id,(p.arquivos||[]).length]);
  if(!(p.arquivos||[]).some(a=>a.path))return null;
  const soltos=p.arquivos.filter(a=>a.path&&(a.montado||a.impresso));const temM=temMontagem(p,cfg);const unif=(p.unificados||[]).length>0;
  const lista=soltos.length>0&&html`<div className="card pad"><div className="row between" style=${{marginBottom:8,gap:8,flexWrap:'wrap'}}><b>${soltos.every(a=>a.montado&&!a.impresso)?'🖨️ Arquivo pronto para imprimir':'Outros arquivos deste pedido'}</b><span className="sm mut">${soltos.some(a=>a.impresso)?'os já impressos não voltam para a fila':'PNG 300 DPI sem fundo, já montado'}</span></div>
   ${soltos.map(a=>html`<div key=${a.path} className="row between" style=${{padding:'8px 0',borderTop:'1px solid var(--line)',gap:8}}><div><div className="b sm" style=${{wordBreak:'break-all'}}>${a.nome}</div><div className="sm mut tab">${[unif&&a.doPedido?'pedido #'+a.doPedido:'',a.impresso?'já impresso':'',a.metros?num(a.metros)+' m':'',a.tamanho?num(a.tamanho/1048576,1)+' MB':''].filter(Boolean).join(' · ')}</div></div><button className="btn sm p" onClick=${()=>baixarArte(a,toast)}><${Ic} n="dl" s=${13}/>Baixar PNG</button></div>`)}</div>`;
- return html`<div style=${{display:'grid',gap:12}}>${unif&&html`<div className="sm mut">🔗 Pedido unificado: ${p.arquivos.length} PNG somados dos pedidos #${[p.numero,...p.unificados.map(u=>u.numero)].join(', #')}.</div>`}${temM&&html`<${MontagemOnline} x=${p} cfg=${cfg} urls=${urls} toast=${toast}/>`}${lista}</div>`}
+ return html`<div style=${{display:'grid',gap:12}}>${onEditar&&html`<div className="row between" style=${{gap:8,flexWrap:'wrap'}}><span className="sm mut">Precisa apagar uma arte ou mandar mais metros neste pedido?</span><button className="btn sm" onClick=${onEditar}>✏️ Editar artes (PNG)</button></div>`}${unif&&html`<div className="sm mut">🔗 Pedido unificado: ${p.arquivos.length} PNG somados dos pedidos #${[p.numero,...p.unificados.map(u=>u.numero)].join(', #')}.</div>`}${temM&&html`<${MontagemOnline} x=${p} cfg=${cfg} urls=${urls} toast=${toast}/>`}${lista}</div>`}
+/* Editar artes (PNG) de um pedido já criado: apagar artes, mudar tamanho/quantidade e adicionar PNGs novos.
+   Refaz a montagem no rolo, recalcula os metros do item de DTF e salva o pedido. Só enquanto o DTF não começou a ser impresso. */
+const ehItemDtf=i=>i&&(i.tipoDtf==='textil'||i.tipoDtf==='uv')&&['metro_linear','centimetro','metro_quadrado'].includes(i.unidade)&&!i.impressoEm;
+function bloqueioEditarArtes(p){if(!p)return'Pedido não encontrado';if(p.cancelado)return'Pedido cancelado';
+ if(p.imprimindoEm)return'O pedido está imprimindo agora. Pause ou marque como impresso antes de mexer nas artes.';
+ if(Number(p.mtParcial)>0)return'Parte do pedido já foi impressa (pausado). Termine a impressão antes de mexer nas artes.';
+ if((p.partes||[]).length)return'O pedido está dividido entre máquinas. Desfaça a divisão antes de mexer nas artes.';
+ if(impressoP(p))return'Este pedido já foi impresso. Para mandar mais metros, crie um pedido novo com as artes e use "Unificar pedidos": os metros novos voltam para a fila.';
+ return''}
+function EditarArtesDlg({db,p,cfg,produtos=[],clientes=[],me,pode,toast,onClose}){
+ const itDtf=(p.itens||[]).filter(ehItemDtf);const tipo=(itDtf[0]&&itDtf[0].tipoDtf)||'textil';const P=cfg.portal||{};
+ const W=Number(p.larguraRolo||(p.montagem&&p.montagem.W))||larguraDtf(cfg,tipo);const esp=Math.max(0,Number(p.espaco??P.espaco??0.5));
+ const cli=clientes.find(c=>c.id===p.clienteId);const bloq=bloqueioEditarArtes(p);
+ const [L,setL]=useState(()=>(p.arquivos||[]).map((a,i)=>({id:'o'+i,orig:i,a,nome:a.nome||('arte '+(i+1)),larg:String(a.larguraCm??'').replace('.',','),alt:String(a.alturaCm??'').replace('.',','),qtd:String(a.qtd||1),
+  montado:!!a.montado,travado:!!a.impresso||!a.path,ratio:Number(a.larguraCm)>0&&Number(a.alturaCm)>0?Number(a.alturaCm)/Number(a.larguraCm):0})));
+ const [urls,setUrls]=useState({});const [arr,setArr]=useState(false);const [mtS,setMtS]=useState('');const [precoS,setPrecoS]=useState('');const [s,setS]=useState('');const cvRef=useRef(null);
+ useEffect(()=>{if(!window.RP_SB||!window.RP_SB.storage)return;let vivo=true;(async()=>{for(const a of p.arquivos||[]){if(!a.path||a.montado)continue;try{const u=await urlArte(a);if(u&&vivo)setUrls(o=>({...o,[a.path]:u}))}catch(e){}}})();return()=>{vivo=false}},[p.id]);
+ const Lref=useRef(L);Lref.current=L;useEffect(()=>()=>{for(const e of Lref.current)if(e.novo)try{URL.revokeObjectURL(e.url)}catch(x){}},[]);
+ const urlDe=e=>e.novo?e.url:(e.a&&urls[e.a.path])||'';
+ const add=async files=>{const novos=[];const usados=new Set(L.map(e=>e.nome));for(const f of files){if(!/\.png$/i.test(f.name)&&f.type!=='image/png')continue;const inf=await infoImagem(f);if(!inf)continue;const dpi=inf.dpi&&inf.dpi>=30?inf.dpi:300;let nm=f.name,k=2;while(usados.has(nm)){nm=f.name.replace(/(\.png)$/i,' ('+k+')$1');k++}usados.add(nm);
+  novos.push({id:uid(),novo:true,nome:nm,file:f,url:URL.createObjectURL(f),px:inf.w,py:inf.h,dpi,larg:String(r2(inf.w/dpi*2.54)).replace('.',','),alt:String(r2(inf.h/dpi*2.54)).replace('.',','),qtd:'1',ratio:inf.h/inf.w})}
+  const ign=files.length-novos.length;if(novos.length){setL(x=>[...x,...novos]);setMtS('')}if(ign)toast(ign+' arquivo(s) ignorados: só PNG',1)};
+ const escolher=()=>{const i=document.createElement('input');i.type='file';i.accept='image/png';i.multiple=true;i.onchange=()=>add([...i.files]);i.click()};
+ const upd=(id,k,v)=>{setMtS('');setL(x=>x.map(e=>{if(e.id!==id)return e;const n=pn(v);if(k==='larg'&&n>0&&e.ratio>0)return{...e,larg:v,alt:String(r2(n*e.ratio)).replace('.',',')};if(k==='alt'&&n>0&&e.ratio>0)return{...e,alt:v,larg:String(r2(n/e.ratio)).replace('.',',')};return{...e,[k]:v}}))};
+ const tirar=id=>{setMtS('');setL(x=>x.filter(e=>e.id!==id))};
+ /* montagem das artes soltas (as já montadas/impressas não entram) */
+ const soltas=L.filter(e=>!e.travado&&!e.montado);
+ const base=useMemo(()=>{const est=soltas.map(e=>({arquivo:e.id,larg:pn(e.larg),alt:pn(e.alt),qtd:Math.max(0,Math.round(pn(e.qtd)))})).filter(e=>e.larg>0&&e.alt>0&&e.qtd>0);if(!est.length)return{est,pecas:[],comp:0,itens:[]};
+  const r=montarRolo([{est}],W,esp,'compacto',true);if(r.erro){const e=L.find(x=>r.erro.includes('"'+x.id+'"'));return{est,erro:e?'A estampa "'+e.nome+'" não cabe na largura do rolo ('+num(W,1)+' cm).':r.erro,pecas:[],comp:0,itens:[]}}
+  const itens=[];for(const e of est)for(let k=0;k<e.qtd;k++)itens.push({w:e.larg,h:e.alt,ref:e});
+  return{est,pecas:r.pecas,comp:r.comp,itens,sig:W+'|'+esp+'|'+est.map(e=>e.arquivo+':'+e.larg+'x'+e.alt+'x'+e.qtd).join(',')}},[L,W,esp]);
+ const [opt,setOpt]=useState(null);
+ useEffect(()=>{setOpt(null);if(!base.itens.length||base.erro||base.itens.length>4000)return;const sig=base.sig;const o=criarOtimizador(base.itens,W,esp,true);let vivo=true,n=0,id=null;
+  const loop=()=>{if(!vivo)return;const cont=o.passo(45);n++;const b=o.best;const m=b&&b.comp<base.comp-1e-9;if(cont&&n<45){setOpt({sig,rodando:true,...(m?{pecas:b.pecas,comp:b.comp}:{})});id=setTimeout(loop,0)}else setOpt({sig,rodando:false,...(m?{pecas:b.pecas,comp:b.comp}:{})})};id=setTimeout(loop,60);return()=>{vivo=false;clearTimeout(id)}},[base.sig]);
+ const usaOpt=opt&&opt.sig===base.sig&&opt.pecas&&opt.comp<base.comp;const pecas=usaOpt?opt.pecas:base.pecas,comp=usaOpt?opt.comp:base.comp;
+ useEffect(()=>{const cv=cvRef.current;if(!cv)return;desenharMontagem(cv,{pecas,comp,W,arqs:soltas.map(e=>({id:e.id,nome:e.id,url:urlDe(e)}))}).catch(()=>{})},[pecas,comp,urls,W]);
+ /* metros: o que mudou nas artes entra no item de DTF (mantém o que não é arte, ex. ajuste manual) */
+ const M0=useMemo(()=>{try{return montagemSolic(p,cfg)}catch(e){return null}},[p.id,p.montagem,p.arquivos]);
+ const mtArte=(e)=>Number(e.a&&e.a.metros)||0;
+ const antes=r3((M0&&M0.comp>0?Math.ceil(M0.comp-1e-9)/100:0)+sum((p.arquivos||[]).filter(a=>a.montado&&!a.impresso&&a.path),a=>Number(a.metros)||0));
+ const depois=r3((comp>0?Math.ceil(comp-1e-9)/100:0)+sum(L.filter(e=>e.montado&&!e.travado),mtArte));
+ const mtItens=r3(sum(itDtf,metrosItem));const calc=Math.max(0,r3(mtItens-antes+depois));const metros=mtS!==''?Math.max(0,pn(mtS)):calc;
+ const main=itDtf[0];const prod=main?produtos.find(x=>x.id===main.produtoId):prodDtfTipo(produtos,cfg,tipo);
+ const tab=prod&&metros>0?precoPara(prod,cli,metros).preco:0;const preco=precoS!==''?pn(precoS):main?Number(main.preco)||0:tab;
+ const novos=L.filter(e=>e.novo);const removidos=(p.arquivos||[]).filter((a,i)=>!L.some(e=>e.orig===i));
+ const mudouArte=novos.length>0||removidos.length>0||L.some(e=>!e.novo&&!e.travado&&!e.montado&&(pn(e.larg)!==Number(e.a.larguraCm)||pn(e.alt)!==Number(e.a.alturaCm)||Math.round(pn(e.qtd))!==(Number(e.a.qtd)||1)));
+ const subAnt=r2(sum(itDtf,i=>i.qtd*i.preco-(i.desconto||0)));
+ const salvar=async()=>{if(!pode('editar'))return toast('Sem permissão para editar pedidos',1);if(bloq)return toast(bloq,1);if(base.erro)return toast(base.erro,1);
+  if(soltas.some(e=>!(pn(e.larg)>0&&pn(e.alt)>0&&Math.round(pn(e.qtd))>0)))return toast('Confira largura, altura e quantidade de todas as artes',1);
+  if(!main&&!prod)return toast('Cadastre o produto de '+TIPOS_DTF[tipo]+' (metro linear) em Produtos',1);if(metros>0&&!(preco>0))return toast('Informe o preço por metro',1);
+  if(!mudouArte&&Math.abs(metros-mtItens)<1e-9&&Math.abs(preco-(main?Number(main.preco)||0:preco))<1e-9)return onClose();
+  if(removidos.length&&!confirm('Tirar '+removidos.length+' arte(s) do pedido #'+p.numero+'?'))return;
+  setS('Salvando…');try{const ST=window.RP_SB&&window.RP_SB.storage;if(novos.length&&!ST)throw new Error('Envio de artes só na versão hospedada');const mes=diaSP().slice(0,7);const lote=Date.now().toString(36);const ag=new Date().toISOString();
+   const arquivos=[];const idx={};
+   for(const e of L){if(e.novo)continue;idx[e.id]=arquivos.length;arquivos.push(e.travado||e.montado?e.a:{...e.a,larguraCm:pn(e.larg),alturaCm:pn(e.alt),qtd:Math.round(pn(e.qtd))||1})}
+   for(let k=0;k<novos.length;k++){const e=novos[k];const nome=e.nome.normalize('NFD').replace(/[^\w.\-]+/g,'_').slice(0,80);const path='sistema/'+mes+'/'+p.id+'/'+lote+'-'+String(k+1).padStart(2,'0')+'-'+nome;setS('Enviando arte '+(k+1)+'/'+novos.length+'…');
+    const nP=e.file.size>PARTE_ARTE?Math.ceil(e.file.size/PARTE_ARTE):0;
+    if(!nP){const {error}=await ST.from('artes').upload(path,e.file.type==='image/png'?e.file:new Blob([e.file],{type:'image/png'}),{contentType:'image/png',upsert:false});if(error)throw new Error('Falha ao enviar '+e.nome+': '+error.message)}
+    else for(let j=1;j<=nP;j++){setS('Enviando '+e.nome+' — parte '+j+'/'+nP+'…');const {error}=await ST.from('artes').upload(path+'.parte'+j,new Blob([e.file.slice((j-1)*PARTE_ARTE,j*PARTE_ARTE)],{type:'image/png'}),{contentType:'image/png',upsert:false});if(error)throw new Error('Falha ao enviar '+e.nome+' (parte '+j+'): '+error.message)}
+    idx[e.id]=arquivos.length;arquivos.push({nome:e.nome,path,...(nP?{partes:nP}:{}),tamanho:e.file.size,larguraCm:pn(e.larg),alturaCm:pn(e.alt),qtd:Math.round(pn(e.qtd))||1,dpi:e.dpi,incluidoEm:ag,incluidoPor:me})}
+   setS('Salvando pedido…');
+   const montagem=pecas.length?{W,comp:Math.round(comp*1000)/1000,pecas:pecas.map(q=>[idx[q.ref.arquivo],Math.round(q.x*1000)/1000,Math.round(q.y*1000)/1000,Math.round(q.w*1000)/1000,Math.round(q.h*1000)/1000,q.rot?1:0])}:null;
+   /* metros nos itens de DTF: a diferença vai para o 1º item; se diminuiu, tira dos itens na ordem inversa */
+   const qtdDe=(i,m)=>i.unidade==='centimetro'?r2(m*100):r3(m);let itens=(p.itens||[]).map(i=>({...i}));const nEst=sum(soltas,e=>Math.max(0,Math.round(pn(e.qtd))));
+   if(main){let dif=r3(metros-mtItens);const ids=itDtf.map(i=>i.id);
+    if(dif>=0){itens=itens.map(i=>i.id===main.id?{...i,qtd:qtdDe(i,metrosItem(i)+dif)}:i)}
+    else{for(const id of ids.slice().reverse()){if(dif>=0)break;const i=itens.find(x=>x.id===id);const m=metrosItem(i);const tira=Math.min(m,-dif);dif=r3(dif+tira);itens=itens.map(x=>x.id===id?{...x,qtd:qtdDe(x,m-tira)}:x)}}
+    itens=itens.map(i=>i.id===main.id?{...i,preco,...(!i.obs||/estampa\(s\)/.test(i.obs)?{obs:nEst+' estampa(s) · '+arquivos.filter(a=>!a.impresso).length+' arte(s)'}:{})}:i)}
+   else if(metros>0){const cat=Object.fromEntries((cfg.categorias||[]).map(c=>[c.id,c]));const c=cat[prod.categoria]||{grupo:'impressao',setor:setorDtf(tipo)};
+    itens.push({id:'it'+uid().slice(-5),produtoId:prod.id,varianteId:'',qtd:r3(metros),qtdTexto:'',preco,desconto:0,obs:nEst+' estampa(s) · '+arquivos.length+' arte(s)',nomeProduto:prod.nome,descricao:prod.nome,unidade:prod.unidade||'metro_linear',grupo:c.grupo||'impressao',setor:setorDtf(tipo,c),tipoDtf:tipo,custo:r4(custoItem(prod,null,cfg,prod.unidade))})}
+   const partesObs=[novos.length&&'+'+novos.length+' arte(s) nova(s)',removidos.length&&removidos.length+' arte(s) removida(s)',mudouArte&&!novos.length&&!removidos.length&&'tamanho/quantidade alterados','metros '+num(mtItens)+' → '+num(metros)].filter(Boolean).join(' · ');
+   const np={...p,itens,arquivos,montagem,larguraRolo:W,espaco:esp,
+    ...(removidos.length?{arquivosRemovidos:[...(p.arquivosRemovidos||[]),...removidos.map(a=>({...a,removidoEm:ag,removidoPor:me}))]}:{}),
+    historico:[...(p.historico||[]),{em:ag,por:me,tipo:'edicao',obs:'Artes do pedido editadas: '+partesObs}]};
+   const {id:_x,...corpo}=normalizar(np,me);await db.doc('pedidos/'+p.id).set(corpo);toast('Pedido #'+p.numero+' atualizado: '+num(metros)+' m');onClose()}
+  catch(e){toast(e.message||'Erro ao salvar as artes',1)}finally{setS('')}};
+ const tot=r2(metros*preco-(main?Number(main.desconto)||0:0));
+ return html`<${Modal} lg title=${'Editar artes do pedido #'+p.numero} sub=${(p.clienteNome||'')+' · '+TIPOS_DTF[tipo]+' · rolo de '+num(W,1)+' cm'} onClose=${onClose}><div style=${{display:'grid',gap:12}}>
+  ${bloq?html`<div className="card pad" style=${{borderColor:'var(--warn)'}}>${bloq}</div>`:html`
+  <div onDragOver=${e=>{e.preventDefault();setArr(true)}} onDragLeave=${()=>setArr(false)} onDrop=${e=>{e.preventDefault();setArr(false);add([...e.dataTransfer.files])}} onClick=${escolher} style=${{border:'2px dashed '+(arr?'var(--brand,#a3089a)':'var(--line)'),borderRadius:12,textAlign:'center',padding:16,cursor:'pointer'}}><${Ic} n="up" s=${22}/><div className="b" style=${{marginTop:4}}>Adicionar PNGs: arraste aqui ou clique</div><div className="sm mut">As artes novas entram na mesma montagem e os metros do pedido são recalculados.</div></div>
+  ${L.length===0?html`<div className="sm mut">Nenhuma arte neste pedido. Adicione os PNGs acima.</div>`:html`<div className="scroll" style=${{maxHeight:300,overflowY:'auto'}}><table><thead><tr><th></th><th>Arte</th><th className="r">Largura (cm)</th><th className="r">Altura (cm)</th><th className="r">Qtd</th><th></th></tr></thead><tbody>${L.map(e=>{const u=urlDe(e);const fixo=e.travado||e.montado;return html`<tr key=${e.id}>
+   <td style=${{width:50}}><div style=${{width:40,height:40,borderRadius:6,display:'grid',placeItems:'center',background:'repeating-conic-gradient(rgba(127,127,127,.25) 0 25%,transparent 0 50%) 0 0/10px 10px'}}>${u&&html`<img src=${u} alt="" style=${{maxWidth:38,maxHeight:38}}/>`}</div></td>
+   <td className="sm" style=${{maxWidth:240,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title=${e.nome}>${e.nome}<div className="mut">${e.novo?html`<span className="badge" style=${{background:'var(--ok,#16a34a)',color:'#fff'}}>nova</span> ${e.px}×${e.py} px · ${e.dpi} DPI`:e.travado?(e.a.impresso?'já impresso — não muda':'sem arquivo'):e.montado?'arquivo já montado'+(mtArte(e)?' · '+num(mtArte(e))+' m':''):(p.unificados||[]).length&&e.a.doPedido?'pedido #'+e.a.doPedido:''}</div></td>
+   ${fixo?html`<td className="r tab sm mut">${e.a.larguraCm?num(e.a.larguraCm,1):'—'}</td><td className="r tab sm mut">${e.a.alturaCm?num(e.a.alturaCm,1):'—'}</td><td className="r tab sm mut">${e.a.qtd||1}</td>`:html`
+    <td className="r"><input className="in tab" style=${{width:80,textAlign:'right'}} inputMode="decimal" value=${e.larg} onChange=${ev=>upd(e.id,'larg',ev.target.value)}/></td>
+    <td className="r"><input className="in tab" style=${{width:80,textAlign:'right'}} inputMode="decimal" value=${e.alt} onChange=${ev=>upd(e.id,'alt',ev.target.value)}/></td>
+    <td className="r"><input className="in tab" style=${{width:60,textAlign:'right'}} inputMode="numeric" value=${e.qtd} onChange=${ev=>upd(e.id,'qtd',ev.target.value)}/></td>`}
+   <td>${!e.travado&&html`<button className="btn sm d" title="Apagar esta arte do pedido" onClick=${()=>tirar(e.id)}><${Ic} n="trash" s=${14}/></button>`}</td></tr>`})}</tbody></table></div>`}
+  ${base.erro&&html`<div className="card pad" style=${{borderColor:'var(--bad,#dc2626)'}}>${base.erro}</div>`}
+  ${pecas.length>0&&html`<div><div className="sm mut" style=${{marginBottom:6}}>Nova montagem: ${pecas.length} estampa(s) · ${num(W,1)} cm × ${num(Math.ceil(comp-1e-9)/100)} m${opt&&opt.sig===base.sig&&opt.rodando?' · otimizando…':''}</div><canvas ref=${cvRef} style=${{width:'100%',display:'block',borderRadius:10,background:'repeating-conic-gradient(rgba(127,127,127,.18) 0 25%,transparent 0 50%) 0 0/16px 16px'}}></canvas></div>`}
+  <div className="card pad" style=${{display:'grid',gap:10}}>
+   <div className="row" style=${{gap:16,flexWrap:'wrap',alignItems:'flex-end'}}>
+    <div><div className="sm mut">Metros de DTF</div><div className="b tab" style=${{fontSize:18}}>${num(mtItens)} → ${num(metros)} m</div><div className="sm mut">${mudouArte?(depois>=antes?'+':'')+num(r3(depois-antes))+' m pelas artes':'artes sem mudança'}</div></div>
+    <label style=${{display:'grid',gap:4}}><span className="sm mut">Metros cobrados</span><input className="in tab" style=${{width:110}} inputMode="decimal" placeholder=${num(calc)} value=${mtS} onChange=${e=>setMtS(e.target.value)}/></label>
+    ${pode('fat')&&html`<label style=${{display:'grid',gap:4}}><span className="sm mut">Preço por metro</span><input className="in tab" style=${{width:110}} inputMode="decimal" placeholder=${num(preco,2)} value=${precoS} onChange=${e=>setPrecoS(e.target.value)}/></label>
+    ${tab>0&&Math.abs(tab-preco)>0.004&&html`<button className="btn sm" title="Usa o preço da tabela/faixa para a nova metragem" onClick=${()=>setPrecoS(String(tab).replace('.',','))}>Preço da tabela: ${moeda(tab)}/m</button>`}
+    <div style=${{marginLeft:'auto',textAlign:'right'}}><div className="sm mut">DTF no pedido</div><div className="b tab">${moeda(subAnt)} → ${moeda(tot)}</div></div>`}
+   </div>
+   ${mtS!==''&&html`<div className="sm mut">Metros digitados à mão (pelas artes daria ${num(calc)} m). <a href="#" onClick=${e=>{e.preventDefault();setMtS('')}}>Voltar ao cálculo</a></div>`}
+   <div className="sm mut">Frete, desconto e pagamentos continuam como estão. Se o total mudar, o saldo do pedido é recalculado. As artes apagadas ficam guardadas até a limpeza semanal.</div>
+  </div>
+  <div className="row" style=${{justifyContent:'flex-end',gap:8}}><button className="btn" onClick=${onClose}>Fechar</button><button className="btn p" disabled=${!!s||!ONLINE()} onClick=${salvar}>${s||'Salvar artes e metros'}</button></div>`}
+ </div><//>`}
 function PedidoArtes(ctxA){const {db,cfg,clientes,produtos,pedidos,me,pode,toast,abrir,setForm,colaboradores=[],diretor,meuNome}=ctxA;const [eq,setEq]=useState({vendedor:meuNome||'',operador:'',designer:diretor?'':meuNome||'',designerTipo:'png'});const [tipo,setTipo]=useState('textil');const P=cfg.portal||{};const W=larguraDtf(cfg,tipo);
  const prod=useMemo(()=>prodDtfTipo(produtos,cfg,tipo),[produtos,tipo]);
  const [cid,setCid]=useState('');const [q,setQ]=useState('');const [abre,setAbre]=useState(false);
@@ -3544,6 +3647,7 @@ function PedidoDetalhe(ctxD){const {db,id,pedidos,clientes,produtos,cfg,me,pode,
    ${!p.cancelado&&pode('mover')&&impressoP(p)&&!['entregue'].includes(p.statusProd)&&html`<button className="btn" title="Toca o som de DTF pronto nos computadores da expedição (logins escolhidos em Equipe e permissões)" onClick=${async()=>{try{await db.doc('pedidos/'+p.id).update({avisoExp:{em:new Date().toISOString(),por:me}});toast('Expedição avisada: #'+p.numero+' pronto para buscar')}catch(e){toast('Erro: '+(e.message||e.code),1)}}}>🔔 Avisar expedição</button>`}
    ${!p.cancelado&&pode('autorizar')&&!p.autorizado&&p.statusFin!=='pago'&&html`<button className="btn" onClick=${()=>salvar({...p,autorizado:true,historico:[...p.historico,{em:new Date().toISOString(),por:me,tipo:'autorizacao',obs:'Produção faturada autorizada'}]},'Produção autorizada')}>Autorizar produção</button>`}
    ${!p.cancelado&&pode('editar')&&html`<button className="btn" onClick=${()=>{onClose();setForm({t:'pedido',pedido:p})}}>Editar</button>`}
+   ${!p.cancelado&&pode('editar')&&((p.arquivos||[]).length>0||(p.itens||[]).some(ehItemDtf))&&html`<button className="btn" title="Apagar artes, mudar tamanho/quantidade ou adicionar PNGs novos. Refaz a montagem e recalcula os metros." onClick=${()=>setDlg('artes')}>✏️ Editar artes (PNG)</button>`}
    ${pode('criar')&&html`<button className="btn" onClick=${duplicar}>Duplicar</button>`}
    ${pode('editar')&&!p.cancelado&&html`<button className="btn" title="Juntar com outro pedido do mesmo cliente: soma metros e peças, recalcula o frete e gera uma etiqueta só" onClick=${()=>setDlg('unificar')}>Unificar pedidos</button>`}
    <button className="btn" onClick=${comprovante}><${Ic} n="dl" s=${15}/>Comprovante</button>${ONLINE()&&!p.cancelado&&html` <button className="btn" onClick=${()=>enviarAcomp({db,p,cfg,toast,whats})}>📍 Acompanhamento</button>`}
@@ -3552,7 +3656,7 @@ function PedidoDetalhe(ctxD){const {db,id,pedidos,clientes,produtos,cfg,me,pode,
    ${!p.cancelado&&pode('cancelar')&&html`<button className="btn d" onClick=${()=>setDlg('cancel')}>Cancelar</button>`}</div>
   <div className="grid" style=${{gridTemplateColumns:'minmax(0,1fr) 300px',gap:14}}>
    <div style=${{display:'grid',gap:12,alignContent:'start'}}>
-    ${(p.arquivos||[]).length>0&&html`<${MontagemPedido} p=${p} cfg=${cfg} toast=${toast}/>`}
+    ${(p.arquivos||[]).length>0&&html`<${MontagemPedido} p=${p} cfg=${cfg} toast=${toast} onEditar=${!p.cancelado&&pode('editar')&&!bloqueioEditarArtes(p)?()=>setDlg('artes'):null}/>`}
     ${p.loteSku&&!p.cancelado&&!(p.arquivos||[]).some(a=>a.montado)&&html`<${AnexarLoteBox} p=${p} db=${db} me=${me} toast=${toast} lotesSku=${lotesSku}/>`}
     <div className="card"><div className="scroll"><table><thead><tr><th>Item</th><th className="r">Qtd</th><th className="r">Unit.</th><th className="r">Subtotal</th>${pode('custos')&&html`<th className="r">Custo</th>`}</tr></thead><tbody>
      ${p.itens.map(i=>html`<tr key=${i.id}><td><b>${i.descricao}</b><div className="sm mut">${[SETORES[i.setor],i.obs,i.desconto>0&&'desconto '+moeda(i.desconto)].filter(Boolean).join(' · ')}</div></td><td className="r tab nw">${num(i.qtd,3)} ${UNID[i.unidade][1]}</td><td className="r tab">${moeda(i.preco)}</td><td className="r tab b">${moeda(r2(i.qtd*i.preco-i.desconto))}</td>${pode('custos')&&html`<td className="r tab mut">${moeda(r2(i.custo*i.qtd))}</td>`}</tr>`)}
@@ -3587,6 +3691,7 @@ function PedidoDetalhe(ctxD){const {db,id,pedidos,clientes,produtos,cfg,me,pode,
   ${dlg==='pix'&&html`<${PixDlg} cfg=${cfg} valor=${p.saldo} txid=${'PED'+p.numero} titulo=${'PIX do pedido #'+p.numero} onClose=${()=>setDlg(null)}/>`}
   ${dlg==='pag'&&html`<${PagamentoDlg} p=${p} onClose=${()=>setDlg(null)} onOk=${x=>{salvar({...p,pagamentos:[...(p.pagamentos||[]),{...x,id:uid(),por:me,registradoEm:new Date().toISOString()}],historico:[...p.historico,{em:new Date().toISOString(),por:me,tipo:'pagamento',obs:'Pagamento de '+moeda(x.valor)+' ('+FORMAS[x.forma]+')'}]},'Pagamento registrado');setDlg(null)}}/>`}
   ${dlg==='unificar'&&html`<${UnificarDlg} ...${ctxD} p=${p} onClose=${()=>setDlg(null)}/>`}
+  ${dlg==='artes'&&html`<${EditarArtesDlg} ...${ctxD} p=${p} onClose=${()=>setDlg(null)}/>`}
   ${dlg==='cancel'&&html`<${CancelarPedidoDlg} ctx=${ctxD} p=${p} onClose=${()=>setDlg(null)} onOk=${(m,dev)=>{const ce=cfg.etapas.find(e=>e.cancela);salvar({...p,...(dev?{estornoConsumo:{em:new Date().toISOString(),por:me}}:{}),cancelado:{em:new Date().toISOString(),por:me,motivo:m},etapaId:ce?ce.id:p.etapaId,etapaDesde:new Date().toISOString(),historico:[...p.historico,{em:new Date().toISOString(),por:me,tipo:'cancelamento',obs:'Cancelado: '+m}]},'Pedido cancelado');setDlg(null)}}/>`}
   ${dlg&&dlg.estorno&&html`<${MotivoDlg} titulo="Estornar pagamento" aviso="O valor deixa de contar como recebido. O registro fica no histórico." onClose=${()=>setDlg(null)}
     onOk=${m=>{salvar({...p,pagamentos:p.pagamentos.map(x=>x.id===dlg.estorno?{...x,estornado:true,motivoEstorno:m,estornadoEm:new Date().toISOString(),estornadoPor:me}:x),historico:[...p.historico,{em:new Date().toISOString(),por:me,tipo:'estorno',obs:'Estorno: '+m}]},'Pagamento estornado');setDlg(null)}}/>`}
