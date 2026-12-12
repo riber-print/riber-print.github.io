@@ -199,7 +199,9 @@ function rota(soDados){const h=location.hash.replace(/^#\/?/,'');const [a,b,c]=h
  telaVitrine();if(!soDados)scrollTo(0,0)}
 addEventListener('hashchange',()=>{rota();scrollTo(0,0)});
 
-function cardProd(p){const vs=p.variantes||[];const tot=estoqueTotal(p);const pr=precoUnit(p,null,1);const at=minPrecoAtacado(p);const fs=p.fotos||[];
+const fotoCor=(p,c)=>((p.variantes||[]).find(v=>v.cor===c&&v.foto)||{}).foto||'';
+const todasFotos=p=>[...new Set([...(p.fotos||[]),...(p.variantes||[]).map(v=>v.foto).filter(Boolean)])];
+function cardProd(p){const vs=p.variantes||[];const tot=estoqueTotal(p);const pr=precoUnit(p,null,1);const at=minPrecoAtacado(p);const fs=todasFotos(p);
  const precos=vs.map(v=>precoUnit(p,v,1).preco);const min=precos.length?Math.min(...precos):pr.preco;const varia=precos.length&&Math.max(...precos)>min;
  const off=pr.origem==='promo'?Math.round((1-pr.preco/pr.de)*100):0;const novo=p.criadoEm&&Date.now()-Date.parse(p.criadoEm)<15*864e5;
  const cs=cores(p).slice(0,6);
@@ -235,7 +237,7 @@ function varSel(p){const cs=cores(p),ts=tams(p);if(!cs.length&&!ts.length)return
 function desenharProduto(p){const cs=cores(p),ts=tams(p);const v=varSel(p);const noCar=S.car.filter(i=>i.prodId===p.id).reduce((s,i)=>s+i.qtd,0);
  const qtdRef=noCar+(PS.grade?Object.values(PS.gq).reduce((s,x)=>s+(+x||0),0):PS.qtd);const pr=precoUnit(p,v,Math.max(1,qtdRef));const pr1=precoUnit(p,v,1);
  const off=pr1.origem==='promo'?Math.round((1-pr1.preco/pr1.de)*100):0;
- let fotos=[...(p.fotos||[])];const vf=p.variantes.filter(x=>x.cor===PS.cor&&x.foto).map(x=>x.foto);if(vf.length)fotos=[...new Set([...vf,...fotos])];
+ const vf=p.variantes.filter(x=>x.cor===PS.cor&&x.foto).map(x=>x.foto);const fotos=[...new Set([...vf,...todasFotos(p)])];
  const tot=estoqueTotal(p);const disp=v?v.disponivel:0;
  const temGrade=ts.length>1;
  app.innerHTML=`<div class="bc"><a href="#/">Início</a>${p.categoria?` › <a onclick="filtrar('${esc(p.categoria).replace(/'/g,"\\'")}')">${esc(p.categoria)}</a>`:''} › ${esc(p.nome)}</div>
@@ -250,7 +252,7 @@ function desenharProduto(p){const cs=cores(p),ts=tams(p);const v=varSel(p);const
    <tr class="${pr.origem!=='atacado'?'on':''}"><td>1 a ${p.faixas[0].min-1} peças</td><td style="text-align:right">${brl(pr1.preco)}</td></tr>
    ${p.faixas.map((f,i)=>`<tr class="${pr.origem==='atacado'&&pr.preco===f.preco?'on':''}"><td>${f.min}${p.faixas[i+1]?' a '+(p.faixas[i+1].min-1):'+'} peças</td><td style="text-align:right">${brl(f.preco)}</td></tr>`).join('')}</table>
    ${noCar?`<div class="sm mut" style="margin-top:4px">Você já tem ${noCar} peça(s) deste produto no carrinho.</div>`:''}</div>`:''}
-  ${cs.length?`<div class="op"><div class="t">Cor: <span>${esc(PS.cor||'escolha')}</span></div><div class="ops">${cs.map(c=>{const tem=p.variantes.some(x=>x.cor===c&&x.disponivel>0);return`<button class="opb ${PS.cor===c?'on':''} ${tem?'':'x'}" onclick="selCor('${esc(c).replace(/'/g,"\\'")}')"><i style="background:${corHex(p,c)}"></i>${esc(c)}</button>`}).join('')}</div></div>`:''}
+  ${cs.length?`<div class="op"><div class="t">Cor: <span>${esc(PS.cor||'escolha')}</span></div><div class="ops">${cs.map(c=>{const tem=p.variantes.some(x=>x.cor===c&&x.disponivel>0);return`<button class="opb ${PS.cor===c?'on':''} ${tem?'':'x'}" onclick="selCor('${esc(c).replace(/'/g,"\\'")}')" ${fotoCor(p,c)?'style="height:auto;padding:5px 12px 5px 5px"':''}>${fotoCor(p,c)?`<img src="${esc(fotoCor(p,c))}" alt="" style="width:38px;height:46px;object-fit:cover;border-radius:7px">`:`<i style="background:${corHex(p,c)}"></i>`}${esc(c)}</button>`}).join('')}</div></div>`:''}
   ${temGrade?`<div class="row" style="gap:6px;margin:4px 0 -4px"><button class="chip ${!PS.grade?'on':''}" onclick="PS.grade=false;desenharProduto(prod('${p.id}'))">Um tamanho</button><button class="chip ${PS.grade?'on':''}" onclick="PS.grade=true;desenharProduto(prod('${p.id}'))">Grade (atacado)</button></div>`:''}
   ${PS.grade&&temGrade?`<div class="op"><div class="t">Quantidade por tamanho${PS.cor?` <span>· ${esc(PS.cor)}</span>`:''}</div><table class="grade"><tr><th>Tamanho</th><th>Estoque</th><th>Qtd</th></tr>
     ${ts.map(t=>{const x=p.variantes.find(y=>(!cs.length||y.cor===PS.cor)&&y.tamanho===t);const d=x?x.disponivel:0;return`<tr><td class="b">${esc(t)}</td><td class="${d?'':'mut'}">${d?d:'esgotado'}</td><td><input type="number" min="0" max="${d}" ${d?'':'disabled'} value="${PS.gq[t]||''}" placeholder="0" oninput="PS.gq['${esc(t)}']=Math.min(${d},Math.max(0,parseInt(this.value)||0));atualizarPreco()"></td></tr>`}).join('')}</table></div>`
