@@ -263,7 +263,7 @@ const PERTXT={semanal:'semanal',quinzenal:'quinzenal',mensal:'mensal'};
 const fechDe=()=>S.token&&S.perfil&&S.perfil.fechamento?S.perfil.fechamento:null;window.RP_FECH=fechDe;
 function fechBanner(){const b=document.getElementById('fechbox');if(!b)return;const F=fechDe();const u=S.perfil||{};
  b.innerHTML=F?`<div class="fechb ok">✅ <div><b>Olá, ${esc(String(u.nome||'').split(' ')[0])}! Você é cliente com fechamento ${PERTXT[F.condicao]||F.condicao}.</b><div class="sm">Faça o pedido normalmente e, no final, escolha <b>Fechamento ${PERTXT[F.condicao]||F.condicao}</b>: mostramos o valor certinho, mas <b>não cobramos agora</b> — o valor entra no seu fechamento${F.junto?' junto com '+esc(F.junto):''}, como sempre.</div></div></div>`
-  :!S.token?`<div class="fechb">💼 <div><b>Já é cliente com fechamento semanal ou mensal?</b><div class="sm"><a href="#/conta" onclick="event.preventDefault();ls.set('depois','#/');ir('#/conta')">Entre na sua conta</a> antes de finalizar: o sistema reconhece o seu cadastro e não cobra no site.</div></div></div>`:''}
+  :''}
 function entrou(j){S.token=j.token;S.perfil=j.perfil;ls.set('token',j.token);ls.set('perfil',j.perfil);S.pedidos=null;fechBanner()}
 function sair(silencioso){if(S.token&&!silencioso)api({acao:'sair',token:S.token}).catch(()=>{});S.token='';S.perfil=null;S.pedidos=null;ls.set('token','');ls.set('perfil',null);fechBanner();if(!silencioso){toast('Você saiu da conta');ir('#/')}}
 async function carregarPerfil(){if(!S.token)return;const j=await api({acao:'perfil',token:S.token});S.perfil=j.perfil;ls.set('perfil',j.perfil);S.pedidos=j.pedidos;fechBanner();return j}
