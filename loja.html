@@ -193,7 +193,7 @@ async function favoritar(id,el){if(!S.token){ls.set('depois','#/p/'+id);toast('E
 const ehFav=id=>!!(S.perfil&&(S.perfil.favoritos||[]).includes(id));
 
 /* ---------- catálogo ---------- */
-async function carregar(silencioso){try{const j=await api({acao:'catalogo'});S.loja=j.loja;S.prods=j.produtos||[];S.fechada=!!j.fechada;S.ok=true;S.erro='';montarLoja();const mud=ajustarCar();if(!silencioso||mud)rota(true)}
+async function carregar(silencioso){try{const j=await api({acao:'catalogo'});const primeira=!S.ok;S.loja=j.loja;S.prods=j.produtos||[];S.fechada=!!j.fechada;S.ok=true;S.erro='';montarLoja();const mud=ajustarCar();if(primeira)rota();else if(!silencioso||mud)rota(true)}
  catch(e){S.erro=e.message;if(!silencioso)rota()}}
 function montarLoja(){const L=S.loja;document.title=L.nome+' — Loja';$('#aviso').innerHTML=L.aviso?`<div class="aviso">${esc(L.aviso)}</div>`:'';
  if(L.cor&&/^#[0-9a-f]{6}$/i.test(L.cor)&&L.cor.toLowerCase()!=='#111111')document.documentElement.style.setProperty('--acc',L.cor);

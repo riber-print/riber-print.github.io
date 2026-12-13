@@ -6420,7 +6420,7 @@ function dadosMes(pedidos,clientes,mes,desde){const ped=pedidos.filter(p=>!p.can
 const LOJA_URL='https://riber-print.github.io/loja.html';
 const LJ_ST={aguardando_pagamento:['Aguardando pagamento','b-warn'],confirmado:['A separar','b-info'],separado:['Pronto p/ retirar','b-vio'],retirado:['Retirado','b-ok'],enviado:['Enviado','b-ok'],cancelado:['Cancelado',''],expirado:['Expirado','']};
 const ljSt=p=>p.entrega==='envio'&&p.status==='separado'?['Pronto p/ envio','b-vio']:p.personalizado&&p.status==='confirmado'?['Produzir / separar','b-info']:LJ_ST[p.status]||[p.status,''];
-const ljItensEstoque=p=>(p.itens||[]).filter(i=>!i.encomenda).map(i=>({prodId:i.prodId,varId:i.varId,qtd:i.qtd}));
+const ljItensEstoque=p=>(p.itens||[]).filter(i=>!i.encomenda).map(i=>({prodId:i.estoqueRef?.prodId||i.prodId,varId:i.estoqueRef?.varId||i.varId,qtd:i.qtd}));
 const ljEnd=E=>E?[E.rua,E.numero,E.complemento,E.bairro,(E.cidade||'')+(E.uf?'/'+E.uf:''),E.cep&&('CEP '+String(E.cep).replace(/^(\d{5})(\d{3})$/,'$1-$2'))].filter(Boolean).join(', '):'';
 const LJ_FRETE={ativo:true,retirada:true,cepOrigem:'',pesoPeca:0.2,largura:25,comprimento:30,altura:3,alturaPeca:1.5,prazoExtra:1,seguro:true};
 const LJ_PERS_AREAS=[{id:'frente',nome:'Frente (peito)'},{id:'costas',nome:'Costas'}];
@@ -6439,7 +6439,7 @@ async function ljFoto(file,pasta,M=1500){const img=await new Promise((ok,er)=>{c
  const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.86));const path=pasta+'/'+uid()+'.jpg';const ST=window.RP_SB.storage.from('loja');
  const {error}=await ST.upload(path,blob,{contentType:'image/jpeg',cacheControl:'31536000',upsert:false});if(error)throw error;return ST.getPublicUrl(path).data.publicUrl}
-function ljTodasVars(produtos){const out=[];for(const p of produtos)for(const v of p.variantes||[])out.push({...v,p,prodId:p.id,estoque:Math.max(0,Number(v.estoque)||0)});return out}
+function ljTodasVars(produtos){const out=[];for(const p of produtos.filter(p=>!(p.personalizado?.ativo&&p.personalizado?.estoqueDe)))for(const v of p.variantes||[])out.push({...v,p,prodId:p.id,estoque:Math.max(0,Number(v.estoque)||0)});return out}
 
 /* etiqueta 40×25 mm (ou 25×40) com QR do SKU */
 function ljEtiquetasHtml(lista,o){const W=o.formato==='25x40'?25:40,H=o.formato==='25x40'?40:25;const e=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -6483,7 +6483,7 @@ function LojaVirtual(ctx){const {db,toast,pode,meuNome}=ctx;
  const kp={hoje:sum(pagos.filter(p=>diaSP(p.pagoEm||p.criadoEm)===hoje),p=>p.total),mes:sum(pagos.filter(p=>diaSP(p.pagoEm||p.criadoEm).slice(0,7)===mes),p=>p.total),
   separar:pedidos.filter(p=>p.status==='confirmado').length,retirar:pedidos.filter(p=>p.status==='separado').length,enviar:pedidos.filter(p=>p.status==='separado'&&p.entrega==='envio').length,aguard:pedidos.filter(p=>p.status==='aguardando_pagamento').length,
   pecas:sum(produtos.filter(p=>p.ativo!==false),ljEstoque),zerados:produtos.filter(p=>p.ativo!==false&&ljEstoque(p)===0).length};
- const abas=[['pedidos','Pedidos'+(kp.separar+kp.retirar?' ('+(kp.separar+kp.retirar)+')':'')],['produtos','Produtos ('+produtos.length+')'],['estoque','Estoque'],['leitor','Leitor QR'],['etiquetas','Etiquetas'],['clientes','Clientes ('+cli.rows.length+')'],['config','Loja e link']];
+ const abas=[['pedidos','Pedidos'+(kp.separar+kp.retirar?' ('+(kp.separar+kp.retirar)+')':'')],['produtos','Produtos ('+produtos.length+')'],['estoque','Estoque'],['pcp','🏭 PCP / Produção'],['upseller','Vendas UpSeller'],['leitor','Leitor QR'],['etiquetas','Etiquetas'],['clientes','Clientes ('+cli.rows.length+')'],['config','Loja e link']];
  return html`<div className="lj">
   <div className="row between" style=${{marginBottom:14}}><div><h1>Loja virtual</h1><div className="sub">Produtos com variações, promoções, atacado e personalização com arte · estoque em tempo real · pagamento pelo site · retirada ou envio pelo Melhor Envio</div></div>
    <div className="row"><button className="btn" onClick=${()=>{navigator.clipboard&&navigator.clipboard.writeText(LOJA_URL);toast('Link da loja copiado')}}>Copiar link</button><a className="btn" href=${LOJA_URL} target="_blank" rel="noopener">Abrir loja</a>${pode('produtos')&&html`<button className="btn p" onClick=${()=>setForm({})}><${Ic} n="plus"/>Novo produto</button>`}</div></div>
@@ -6497,11 +6497,316 @@ function LojaVirtual(ctx){const {db,toast,pode,meuNome}=ctx;
   ${aba==='pedidos'&&html`<${LjPedidos} ...${ctx} pedidos=${pedidos} produtos=${produtos}/>`}
   ${aba==='produtos'&&html`<${LjProdutos} ...${ctx} produtos=${produtos} ok=${prd.ok} setForm=${setForm}/>`}
   ${aba==='estoque'&&html`<${LjEstoque} ...${ctx} produtos=${produtos}/>`}
+  ${aba==='pcp'&&html`<${LjPcp} ...${ctx} produtos=${produtos}/>`}
+  ${aba==='upseller'&&html`<${LjUpseller} ...${ctx} produtos=${produtos}/>`}
   ${aba==='leitor'&&html`<${LjLeitor} ...${ctx} produtos=${produtos} pedidos=${pedidos}/>`}
   ${aba==='etiquetas'&&html`<${LjEtiquetas} ...${ctx} produtos=${produtos}/>`}
   ${aba==='clientes'&&html`<${LjClientes} ...${ctx} clientes=${cli.rows} pedidos=${pedidos}/>`}
   ${aba==='config'&&html`<${LjConfig} ...${ctx} cfgL=${cfgD.data||{}} produtos=${produtos}/>`}
   ${form&&html`<${LjProdutoForm} ...${ctx} p=${form} produtos=${produtos} onClose=${()=>setForm(null)}/>`}</div>`}
+
+/* ================= PCP da fábrica: ordens de produção, apontamentos por bip, facções, matéria-prima e fichas técnicas ================= */
+const PCP_ET=[['planejada','Planejada','b-info'],['corte','Cortada','b-warn'],['separacao','Separada','b-warn'],['costura','Na costura','b-vio'],['concluida','Concluída · no estoque','b-ok'],['cancelada','Cancelada','']];
+const pcpEt=k=>PCP_ET.find(x=>x[0]===k)||[k,k,''];
+const PCP_UN=['m','kg','un','cm','rolo'];
+const PCP_TIPOS=[['tecido','Tecido / malha'],['aviamento','Aviamento (linha, etiqueta, botão…)'],['embalagem','Embalagem'],['outro','Outro']];
+const pcpCortado=op=>op.corte?sum(op.corte.itens||[],i=>i.qtd):0;
+const pcpEnviado=op=>sum(op.envios||[],e=>e.qtd);
+const pcpRetornado=op=>sum(op.retornos||[],r=>sum(r.itens||[],i=>i.qtd));
+const pcpPerdas=op=>sum(op.retornos||[],r=>Number(r.perdas)||0);
+const pcpBase=op=>op.corte?pcpCortado(op):Number(op.total)||0;
+const pcpEtapa=op=>op.status==='cancelada'?'cancelada':(op.retornos||[]).length&&pcpRetornado(op)+pcpPerdas(op)>=pcpBase(op)?'concluida':(op.envios||[]).length?'costura':op.separacao?'separacao':op.corte?'corte':'planejada';
+const pcpRetVar=(op,varId)=>sum(op.retornos||[],r=>sum((r.itens||[]).filter(i=>i.varId===varId),i=>i.qtd));
+const pcpCortVar=(op,varId)=>op.corte?sum((op.corte.itens||[]).filter(i=>i.varId===varId),i=>i.qtd):((op.grade||[]).find(g=>g.varId===varId)||{}).qtd||0;
+const pcpProdutosBase=produtos=>produtos.filter(p=>!(p.personalizado?.ativo&&p.personalizado?.estoqueDe));
+async function pcpMovLoja(prodId,varId,delta,tipo,obs,ref,por,neg){const {data,error}=await window.RP_SB.rpc('loja_mov',{p_prod:prodId,p_var:varId,p_delta:Math.round(delta),p_tipo:tipo,p_obs:obs||'',p_ref:ref||'',p_por:por||'',p_negativo:!!neg});if(error)throw new Error(ljErr(error));return data}
+async function pcpMovMat(db,m,delta,tipo,obs,ref,por){const atual=Number(m.estoque)||0;const novo=r3(atual+delta);
+ await db.doc('pcpMateriais/'+m.id).update({estoque:novo,estoqueEm:new Date().toISOString()});
+ await db.doc('pcpMatMov/'+uid()).set({em:new Date().toISOString(),matId:m.id,nome:m.nome,unidade:m.unidade||'',delta:r3(delta),antes:atual,saldo:novo,tipo,obs:obs||'',ref:ref||'',por:por||''});return novo}
+const pcpFotoBox=({url,onFile,tam=88,label='Foto'})=>html`<label style=${{width:tam,height:tam,borderRadius:10,border:'1px dashed var(--line)',display:'grid',placeItems:'center',overflow:'hidden',cursor:'pointer',background:'var(--soft)',flex:'none'}} title="Trocar foto">
+ ${url?html`<img src=${url} style=${{width:'100%',height:'100%',objectFit:'cover'}}/>`:html`<span className="sm mut">${label}</span>`}<input type="file" accept="image/*" style=${{display:'none'}} onChange=${e=>e.target.files[0]&&onFile(e.target.files[0])}/></label>`;
+
+function LjPcp(ctx){const {db,produtos}=ctx;
+ const ops=useCol(db,'pcpOps');const fac=useCol(db,'pcpFaccoes');const mat=useCol(db,'pcpMateriais');const fic=useCol(db,'pcpFichas');
+ const [sub,setSub]=useState(()=>{try{return localStorage.getItem('rp_pcp_aba')||'ops'}catch(e){return'ops'}});const ir=a=>{setSub(a);try{localStorage.setItem('rp_pcp_aba',a)}catch(e){}};
+ const [ver,setVer]=useState(null);const [apontar,setApontar]=useState(null);
+ const D={...ctx,ops:ops.rows,faccoes:fac.rows,materiais:mat.rows,fichas:fic.rows,setVer,setApontar};
+ const abertas=ops.rows.filter(o=>!['concluida','cancelada'].includes(o.etapa));
+ const naCostura=sum(abertas,o=>pcpEnviado(o)-pcpRetornado(o)-pcpPerdas(o));
+ const baixo=mat.rows.filter(m=>Number(m.estoqueMin)>0&&(Number(m.estoque)||0)<Number(m.estoqueMin)).length;
+ const subs=[['ops','Ordens de produção'+(abertas.length?' ('+abertas.length+')':'')],['bipar','📷 Bipar / apontar'],['faccoes','Facções ('+fac.rows.length+')'],['materiais','Matéria-prima ('+mat.rows.length+')'+(baixo?' ⚠️':'')],['fichas','Fichas técnicas']];
+ const opV=ver&&ops.rows.find(o=>o.id===ver);const opA=apontar&&ops.rows.find(o=>o.id===apontar.id);
+ return html`<div>
+  <div className="grid g4" style=${{marginBottom:12}}>
+   <div className="card kpi"><div className="t">OPs em aberto</div><div className="v">${abertas.length}</div></div>
+   <div className="card kpi"><div className="t">Peças planejadas em aberto</div><div className="v">${num(sum(abertas,o=>pcpBase(o)-pcpRetornado(o)-pcpPerdas(o)),0)}</div></div>
+   <div className="card kpi"><div className="t">Peças na costura</div><div className="v" style=${{color:naCostura?'var(--vio)':''}}>${num(naCostura,0)}</div></div>
+   <div className="card kpi" style=${{cursor:'pointer'}} onClick=${()=>ir('materiais')}><div className="t">Matéria-prima abaixo do mínimo</div><div className="v" style=${{color:baixo?'var(--red2)':''}}>${baixo}</div></div></div>
+  <div className="tabs" style=${{marginBottom:12}}>${subs.map(([k,l])=>html`<button key=${k} className=${sub===k?'on':''} onClick=${()=>ir(k)}>${l}</button>`)}</div>
+  ${sub==='ops'&&html`<${PcpOps} ...${D}/>`}
+  ${sub==='bipar'&&html`<${PcpBipar} ...${D}/>`}
+  ${sub==='faccoes'&&html`<${PcpFaccoes} ...${D}/>`}
+  ${sub==='materiais'&&html`<${PcpMateriais} ...${D}/>`}
+  ${sub==='fichas'&&html`<${PcpFichas} ...${D}/>`}
+  ${opV&&html`<${PcpOpDet} ...${D} op=${opV} onClose=${()=>setVer(null)}/>`}
+  ${opA&&html`<${PcpApontar} ...${D} op=${opA} acao=${apontar.acao} onClose=${()=>setApontar(null)}/>`}</div>`}
+
+/* ---------- ordens de produção ---------- */
+function PcpOps(D){const {ops,produtos,setVer,pode}=D;const [f,setF]=useState('abertas');const [q,setQ]=useState('');const [nova,setNova]=useState(false);
+ const L=ops.filter(o=>f==='todas'||(f==='abertas'?!['concluida','cancelada'].includes(o.etapa):o.etapa===f)).filter(o=>!q||(String(o.numero)+' '+o.prodNome+' '+(o.envios||[]).map(e=>e.faccaoNome||e.costureira).join(' ')).toLowerCase().includes(q.toLowerCase())).sort((a,b)=>(b.numero||0)-(a.numero||0));
+ return html`<div>
+  <div className="row between" style=${{marginBottom:10,flexWrap:'wrap',gap:8}}><div className="tabs sm">${[['abertas','Em aberto'],...PCP_ET.map(e=>[e[0],e[1]]),['todas','Todas']].map(([k,l])=>html`<button key=${k} className=${f===k?'on':''} onClick=${()=>setF(k)}>${l}</button>`)}</div>
+   <div className="row"><input className="in" style=${{width:220}} placeholder="Buscar OP, produto, facção…" value=${q} onInput=${e=>setQ(e.target.value)}/>${pode('produtos')&&html`<button className="btn p" onClick=${()=>setNova(true)}><${Ic} n="plus"/>Nova ordem de produção</button>`}</div></div>
+  ${!L.length?html`<div className="card pad mut" style=${{textAlign:'center'}}>Nenhuma ordem de produção ${f==='abertas'?'em aberto':'aqui'}. Crie uma OP para mandar produzir na fábrica.</div>`:
+  html`<div className="card" style=${{overflow:'auto'}}><table><thead><tr><th>OP</th><th></th><th>Produto</th><th className="r">Peças</th><th>Onde está</th><th>Prazo</th><th>Etapa</th></tr></thead><tbody>
+   ${L.map(o=>{const e=pcpEt(o.etapa);const ult=(o.envios||[]).slice(-1)[0];const atr=o.prazo&&o.prazo<diaSP()&&!['concluida','cancelada'].includes(o.etapa);
+    return html`<tr key=${o.id} className="hov" onClick=${()=>setVer(o.id)}><td className="b">#${o.numero}</td><td style=${{width:44}}>${o.foto&&html`<img src=${o.foto} style=${{width:36,height:44,objectFit:'cover',borderRadius:6}}/>`}</td>
+     <td><div className="b">${o.prodNome}</div><div className="sm mut">${[...new Set((o.grade||[]).filter(g=>g.qtd>0).map(g=>g.cor))].join(', ')}</div></td>
+     <td className="r"><b>${num(pcpBase(o),0)}</b>${pcpRetornado(o)?html`<div className="sm mut">${num(pcpRetornado(o),0)} no estoque</div>`:''}</td>
+     <td className="sm">${o.etapa==='costura'&&ult?(ult.destino==='faccao'?'🏭 '+ult.faccaoNome:'🧵 Costura interna'+(ult.costureira?' · '+ult.costureira:'')):o.etapa==='concluida'?'Estoque':'Fábrica'}</td>
+     <td className="sm" style=${{color:atr?'var(--red2)':''}}>${o.prazo?dBR(o.prazo):'—'}${atr?' · atrasada':''}</td><td><span className=${'badge '+e[2]}>${e[1]}</span></td></tr>`})}</tbody></table></div>`}
+  ${nova&&html`<${PcpOpForm} ...${D} onClose=${()=>setNova(false)}/>`}</div>`}
+
+function PcpOpForm(D){const {produtos,faccoes,fichas,ops,db,toast,meuNome,user,onClose,setVer}=D;const base=pcpProdutosBase(produtos).filter(p=>p.ativo!==false||true);
+ const [pid,setPid]=useState('');const [gq,setGq]=useState({});const [prazo,setPrazo]=useState('');const [obs,setObs]=useState('');const [dest,setDest]=useState('');const [s,setS]=useState(false);
+ const p=base.find(x=>x.id===pid);const vs=(p?.variantes||[]).filter(v=>v.ativo!==false);const cores=[...new Set(vs.map(v=>v.cor||''))];const tams=[...new Set(vs.map(v=>v.tamanho||''))].sort(ljOrdTam);
+ const vDe=(c,t)=>vs.find(v=>(v.cor||'')===c&&(v.tamanho||'')===t);const total=sum(Object.values(gq),x=>x);
+ const ficha=fichas.find(f=>f.id===pid);
+ const salvar=async()=>{if(!p)return toast('Escolha o produto',1);if(!total)return toast('Informe as quantidades da grade',1);setS(true);
+  try{const id='op'+uid();const numero=Math.max(1000,...ops.map(o=>Number(o.numero)||0))+1;const ag=new Date().toISOString();const fac=faccoes.find(f=>f.id===dest);
+   const grade=vs.filter(v=>gq[v.id]>0).map(v=>({varId:v.id,cor:v.cor||'',tamanho:v.tamanho||'',sku:v.sku||'',qtd:gq[v.id]}));
+   await db.doc('pcpOps/'+id).set({numero,prodId:p.id,prodNome:p.nome,foto:(p.fotos||[])[0]||'',grade,total,prazo,obs:obs.trim(),destinoPrev:dest==='interna'?{destino:'interna'}:fac?{destino:'faccao',faccaoId:fac.id,faccaoNome:fac.nome}:null,
+    etapa:'planejada',status:'aberta',criadoEm:ag,criadoPor:meuNome||'',criadoUid:user?.id||'',hist:[{em:ag,por:meuNome||'',etapa:'planejada',obs:'OP criada · '+total+' peças'}]});
+   toast('OP #'+numero+' criada');onClose();setVer(id)}catch(e){toast(e.message,1);setS(false)}};
+ return html`<${Modal} lg title="Nova ordem de produção" onClose=${onClose}>
+  <div className="grid g3"><${F} l="Produto (peça lisa)"><select className="in" value=${pid} onChange=${e=>{setPid(e.target.value);setGq({})}}><option value="">Escolha…</option>${base.map(x=>html`<option key=${x.id} value=${x.id}>${x.nome}${x.codigo?' ('+x.codigo+')':''}</option>`)}</select><//>
+   <${F} l="Prazo de entrega"><input className="in" type="date" value=${prazo} onInput=${e=>setPrazo(e.target.value)}/><//>
+   <${F} l="Costura prevista"><select className="in" value=${dest} onChange=${e=>setDest(e.target.value)}><option value="">Definir na saída</option><option value="interna">Costura interna</option>${faccoes.filter(f=>f.ativo!==false).map(f=>html`<option key=${f.id} value=${f.id}>🏭 ${f.nome}</option>`)}</select><//></div>
+  ${p&&html`<div style=${{marginTop:10}}><div className="row between"><div className="lb">Grade (quantidade por cor e tamanho)</div><div className="b">${num(total,0)} peças</div></div>
+   <div style=${{overflow:'auto'}}><table><thead><tr><th>Cor</th>${tams.map(t=>html`<th key=${t} className="r">${t||'—'}</th>`)}<th className="r">Total</th></tr></thead><tbody>
+    ${cores.map(c=>html`<tr key=${c}><td className="b">${c||'—'}</td>${tams.map(t=>{const v=vDe(c,t);return html`<td key=${t} className="r">${v?html`<input className="in tab" style=${{width:62,textAlign:'right'}} inputMode="numeric" value=${gq[v.id]||''} placeholder="0" onInput=${e=>setGq({...gq,[v.id]:parseInt(e.target.value.replace(/\D/g,''))||0})}/>`:'—'}</td>`})}
+     <td className="r b">${num(sum(tams,t=>{const v=vDe(c,t);return v?gq[v.id]||0:0}),0)}</td></tr>`)}</tbody></table></div>
+   ${ficha?html`<div className="sm mut" style=${{marginTop:6}}>Ficha técnica: ${(ficha.materiais||[]).length} matéria(s)-prima(s). O consumo é baixado no apontamento do corte.</div>`:html`<div className="sm" style=${{marginTop:6,color:'var(--warn)'}}>Este produto ainda não tem ficha técnica: o corte não vai baixar matéria-prima. Cadastre em Fichas técnicas.</div>`}</div>`}
+  <${F} l="Observações"><textarea className="in" value=${obs} onInput=${e=>setObs(e.target.value)}></textarea><//>
+  <div className="row" style=${{justifyContent:'flex-end',marginTop:10}}><button className="btn" onClick=${onClose}>Cancelar</button><button className="btn p" disabled=${s} onClick=${salvar}>Criar OP</button></div><//>`}
+
+function pcpFichaHtml(op,ficha,materiais,cfg){const e=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const tams=[...new Set((op.grade||[]).map(g=>g.tamanho))].sort(ljOrdTam);const cores=[...new Set((op.grade||[]).map(g=>g.cor))];const q=(c,t)=>((op.grade||[]).find(g=>g.cor===c&&g.tamanho===t)||{}).qtd||'';
+ const mats=(ficha?.materiais||[]).map(it=>{const m=materiais.find(x=>x.id===it.matId)||{};const pecas=it.cor?sum((op.grade||[]).filter(g=>g.cor===it.cor),g=>g.qtd):op.total;return`<tr><td>${e(m.nome||'?')}${it.cor?' <small>('+e(it.cor)+')</small>':''}</td><td class="r">${num(it.consumo,4)} ${e(m.unidade||'')}</td><td class="r"><b>${num(r3(it.consumo*pecas),3)} ${e(m.unidade||'')}</b></td></tr>`}).join('');
+ const lin=t=>`<tr><td style="width:24%"><b>${t}</b></td><td>Data: ____/____ &nbsp; Qtd: ______</td><td>Responsável: ____________________</td></tr>`;
+ return`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>OP ${op.numero}</title><style>@page{size:A4;margin:10mm}body{font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;color:#111}h1{font-size:22pt;margin:0}table{width:100%;border-collapse:collapse;margin-top:6px}td,th{border:1px solid #999;padding:4px 6px}th{background:#eee;text-align:left}.r{text-align:right}.top{display:flex;gap:14px;align-items:flex-start}.top img.f{width:110px;height:130px;object-fit:cover;border:1px solid #ccc}.cx{flex:1}.qr{text-align:center;font-size:8pt}h2{font-size:12pt;margin:12px 0 2px}</style><body>
+  <div class="top"><div class="cx"><div style="font-size:9pt;letter-spacing:.15em">${e(cfg?.empresa?.nome||'RIBER PRINT')} · ORDEM DE PRODUÇÃO</div><h1>OP #${op.numero}</h1><div style="font-size:13pt;font-weight:bold;margin-top:4px">${e(op.prodNome)}</div>
+   <div>Total: <b>${op.total} peças</b> · Criada em ${dBR(op.criadoEm)} por ${e(op.criadoPor||'')}${op.prazo?' · <b>Prazo: '+dBR(op.prazo)+'</b>':''}</div>${op.destinoPrev?'<div>Costura: <b>'+e(op.destinoPrev.destino==='faccao'?op.destinoPrev.faccaoNome:'Costura interna')+'</b></div>':''}${ficha?.composicao?'<div>Composição: '+e(ficha.composicao)+'</div>':''}${op.obs?'<div>Obs.: '+e(op.obs)+'</div>':''}</div>
+   ${op.foto?`<img class="f" src="${e(op.foto)}">`:''}<div class="qr">${qrSvg('OP:'+op.id,120)}<div>Bipe para apontar</div></div></div>
+  <h2>Grade</h2><table><tr><th>Cor</th>${tams.map(t=>`<th class="r">${e(t)}</th>`).join('')}<th class="r">Total</th></tr>${cores.map(c=>`<tr><td><b>${e(c)}</b></td>${tams.map(t=>`<td class="r">${q(c,t)}</td>`).join('')}<td class="r"><b>${sum((op.grade||[]).filter(g=>g.cor===c),g=>g.qtd)}</b></td></tr>`).join('')}</table>
+  ${mats?`<h2>Matéria-prima prevista (ficha técnica)</h2><table><tr><th>Material</th><th class="r">Consumo por peça</th><th class="r">Total</th></tr>${mats}</table>`:''}
+  ${(ficha?.operacoes||[]).length?`<h2>Operações</h2><table><tr><th>Operação</th><th>Setor</th></tr>${ficha.operacoes.map(o=>`<tr><td>${e(o.nome)}</td><td>${e(o.setor||'')}</td></tr>`).join('')}</table>`:''}
+  <h2>Apontamentos</h2><table>${lin('Corte')}${lin('Separação')}${lin('Saída p/ costura')}${lin('Retorno da costura')}${lin('Conferência / estoque')}</table></body></html>`}
+
+function PcpOpDet(D){const {op,onClose,setApontar,fichas,materiais,cfg,db,toast,meuNome,pode}=D;const e=pcpEt(op.etapa);const ficha=fichas.find(f=>f.id===op.prodId);
+ const tams=[...new Set((op.grade||[]).map(g=>g.tamanho))].sort(ljOrdTam);const cores=[...new Set((op.grade||[]).map(g=>g.cor))];
+ const cel=(c,t)=>{const g=(op.grade||[]).find(x=>x.cor===c&&x.tamanho===t);if(!g)return'—';const ct=pcpCortVar(op,g.varId),rt=pcpRetVar(op,g.varId);return html`<div><b>${g.qtd}</b>${op.corte&&ct!==g.qtd?html`<div className="sm" style=${{color:'var(--warn)'}}>cortou ${ct}</div>`:''}${rt?html`<div className="sm" style=${{color:'var(--ok)'}}>✓ ${rt}</div>`:''}</div>`};
+ const cancelar=async()=>{const m=prompt('Motivo do cancelamento da OP #'+op.numero+':');if(!m)return;const ag=new Date().toISOString();
+  await db.doc('pcpOps/'+op.id).update({status:'cancelada',etapa:'cancelada',canceladaEm:ag,hist:[...(op.hist||[]),{em:ag,por:meuNome||'',etapa:'cancelada',obs:m}]});toast('OP cancelada')};
+ const fim=['concluida','cancelada'].includes(op.etapa);
+ return html`<${Modal} lg title=${'OP #'+op.numero+' · '+op.prodNome} sub=${num(pcpBase(op),0)+' peças · criada '+dhBR(op.criadoEm)+' por '+(op.criadoPor||'—')} onClose=${onClose}>
+  <div className="row between" style=${{flexWrap:'wrap',gap:8}}><span className=${'badge '+e[2]} style=${{fontSize:14}}>${e[1]}</span>
+   <div className="row"><button className="btn" onClick=${()=>imprimirHtml(pcpFichaHtml(op,ficha,materiais,cfg),'OP '+op.numero)}><${Ic} n="print"/>Imprimir ficha com QR</button>
+    ${!fim&&html`<button className="btn p" onClick=${()=>setApontar({id:op.id})}>Apontar etapa</button>`}</div></div>
+  <div className="grid g4" style=${{margin:'10px 0'}}>${[['Planejado',op.total],['Cortado',op.corte?pcpCortado(op):'—'],['Enviado p/ costura',pcpEnviado(op)||'—'],['Retornou ao estoque',pcpRetornado(op)+(pcpPerdas(op)?' (+'+pcpPerdas(op)+' perdas)':'')]].map(([l,v])=>html`<div key=${l} className="card kpi"><div className="t">${l}</div><div className="v" style=${{fontSize:20}}>${v}</div></div>`)}</div>
+  <div style=${{overflow:'auto'}}><table><thead><tr><th>Cor</th>${tams.map(t=>html`<th key=${t} className="r">${t}</th>`)}</tr></thead><tbody>${cores.map(c=>html`<tr key=${c}><td className="b">${c}</td>${tams.map(t=>html`<td key=${t} className="r">${cel(c,t)}</td>`)}</tr>`)}</tbody></table></div>
+  ${op.prazo&&html`<div className="sm" style=${{marginTop:6}}>Prazo: <b>${dBR(op.prazo)}</b>${op.obs?' · '+op.obs:''}</div>`}
+  <h2 style=${{margin:'14px 0 6px'}}>Apontamentos</h2>
+  <div className="card pad">${[...(op.hist||[])].reverse().map((h,k)=>html`<div key=${k} className="row" style=${{alignItems:'flex-start',padding:'6px 0',borderBottom:'1px solid var(--line)'}}><span className=${'badge '+pcpEt(h.etapa)[2]} style=${{minWidth:110,textAlign:'center'}}>${pcpEt(h.etapa)[1].split(' ·')[0]}</span>
+    <div className="grow"><div>${h.obs}</div><div className="sm mut">${dhBR(h.em)} · apontado por <b>${h.por||'—'}</b>${h.quem?' · feito por '+h.quem:''}</div></div></div>`)}</div>
+  ${!fim&&pode('produtos')&&html`<div className="row" style=${{justifyContent:'flex-end',marginTop:10}}><button className="btn sm" onClick=${cancelar}>Cancelar OP</button></div>`}<//>`}
+
+/* ---------- apontamento (aberto pelo bip ou pela OP) ---------- */
+function PcpApontar(D){const {op,faccoes,fichas,materiais,colaboradores,db,toast,meuNome,user,onClose}=D;
+ const prox=op.etapa==='planejada'?'corte':op.etapa==='corte'?'separacao':op.etapa==='separacao'?'saida':(pcpEnviado(op)<pcpCortado(op)||!op.corte)&&!(op.envios||[]).length?'saida':'retorno';
+ const [ac,setAc]=useState(D.acao||prox);const [s,setS]=useState(false);const [obs,setObs]=useState('');const ag=()=>new Date().toISOString();const por=meuNome||'';
+ const grade=(op.grade||[]).filter(g=>g.qtd>0);
+ const [qc,setQc]=useState(()=>Object.fromEntries(grade.map(g=>[g.varId,g.qtd])));
+ const [dest,setDest]=useState(op.destinoPrev?.destino==='faccao'?op.destinoPrev.faccaoId:op.destinoPrev?.destino==='interna'?'interna':'');const [cost,setCost]=useState('');const [qEnv,setQEnv]=useState(()=>Math.max(0,pcpBase(op)-pcpEnviado(op)));const [prev,setPrev]=useState('');
+ const envios=op.envios||[];const [envIx,setEnvIx]=useState(Math.max(0,envios.length-1));
+ const [qr,setQr]=useState(()=>Object.fromEntries(grade.map(g=>[g.varId,Math.max(0,pcpCortVar(op,g.varId)-pcpRetVar(op,g.varId))])));const [perdas,setPerdas]=useState('');
+ const ficha=fichas.find(f=>f.id===op.prodId);
+ const salvar=async()=>{setS(true);try{const ref='OP #'+op.numero;let patch={},hist={em:ag(),por,etapa:'',obs:''};
+  if(ac==='corte'){const itens=grade.map(g=>({varId:g.varId,cor:g.cor,tamanho:g.tamanho,qtd:Math.max(0,parseInt(qc[g.varId])||0)}));const tot=sum(itens,i=>i.qtd);if(!tot)throw new Error('Informe as peças cortadas');
+    const baixas=[];if(ficha&&!op.consumoBaixado){for(const it of ficha.materiais||[]){const m=materiais.find(x=>x.id===it.matId);if(!m)continue;const pecas=it.cor?sum(itens.filter(i=>i.cor===it.cor),i=>i.qtd):tot;const c=r3((Number(it.consumo)||0)*pecas);if(c>0){await pcpMovMat(db,m,-c,'consumo','Corte '+ref+' · '+pecas+' peças',ref,por);baixas.push(m.nome+' '+num(c,3)+' '+(m.unidade||''))}}}
+    patch={corte:{em:ag(),por,porUid:user?.id||'',itens,obs},etapa:'corte',consumoBaixado:!!ficha||!!op.consumoBaixado,consumo:baixas};hist={...hist,etapa:'corte',obs:'Corte: '+tot+' peças'+(baixas.length?' · baixou '+baixas.join(', '):'')+(obs?' · '+obs:'')}}
+  else if(ac==='separacao'){patch={separacao:{em:ag(),por,porUid:user?.id||'',obs},etapa:'separacao'};hist={...hist,etapa:'separacao',obs:'Separação concluída'+(obs?' · '+obs:'')}}
+  else if(ac==='saida'){const q=parseInt(qEnv)||0;if(!q)throw new Error('Informe quantas peças saíram');if(!dest)throw new Error('Escolha a facção ou costura interna');const fac=faccoes.find(f=>f.id===dest);
+    if(dest==='interna'&&!cost.trim())throw new Error('Informe quem vai costurar');
+    const env={em:ag(),por,porUid:user?.id||'',destino:dest==='interna'?'interna':'faccao',faccaoId:fac?.id||'',faccaoNome:fac?.nome||'',costureira:dest==='interna'?cost.trim():'',qtd:q,previsao:prev,obs};
+    patch={envios:[...envios,env],etapa:'costura'};hist={...hist,etapa:'costura',quem:env.faccaoNome||env.costureira,obs:'Saída para '+(fac?'a facção '+fac.nome:'costura interna ('+env.costureira+')')+': '+q+' peças'+(prev?' · retorno previsto '+dBR(prev):'')+(obs?' · '+obs:'')}}
+  else if(ac==='retorno'){const env=envios[envIx];const itens=grade.map(g=>({varId:g.varId,cor:g.cor,tamanho:g.tamanho,qtd:Math.max(0,parseInt(qr[g.varId])||0)})).filter(i=>i.qtd>0);const tot=sum(itens,i=>i.qtd);const pd=parseInt(perdas)||0;
+    if(!tot&&!pd)throw new Error('Informe as peças que voltaram');
+    for(const it of itens)await pcpMovLoja(op.prodId,it.varId,it.qtd,'entrada','Retorno de costura '+ref+(env?' · '+(env.faccaoNome||env.costureira):''),ref,por,false);
+    const ret={em:ag(),por,porUid:user?.id||'',envio:envIx,quem:env?(env.faccaoNome||env.costureira):'',itens,perdas:pd,obs};const op2={...op,retornos:[...(op.retornos||[]),ret]};
+    patch={retornos:op2.retornos,etapa:pcpEtapa(op2)};hist={...hist,etapa:patch.etapa==='concluida'?'concluida':'costura',quem:ret.quem,obs:'Retorno da costura: '+tot+' peças entraram no estoque'+(pd?' · '+pd+' perdas/defeitos':'')+(obs?' · '+obs:'')}}
+  await db.doc('pcpOps/'+op.id).update({...patch,hist:[...(op.hist||[]),hist],atualizadoEm:ag()});ljBip(true);toast('Apontado: '+hist.obs.slice(0,60));onClose()}
+  catch(e){ljBip(false);toast(e.message,1);setS(false)}};
+ const acoes=[['corte','✂️ Corte'],['separacao','📦 Separação'],['saida','🚚 Saída p/ costura'],['retorno','↩️ Retorno da costura']];
+ const tabGrade=(val,set)=>html`<div style=${{overflow:'auto'}}><table><thead><tr><th>Cor</th><th>Tam.</th><th className="r">Qtd</th></tr></thead><tbody>${grade.map(g=>html`<tr key=${g.varId}><td>${g.cor}</td><td>${g.tamanho}</td><td className="r"><input className="in tab" style=${{width:72,textAlign:'right'}} inputMode="numeric" value=${val[g.varId]} onInput=${e=>set({...val,[g.varId]:e.target.value.replace(/\D/g,'')})}/></td></tr>`)}</tbody></table></div>`;
+ return html`<${Modal} title=${'Apontar · OP #'+op.numero} sub=${op.prodNome+' · '+pcpEt(op.etapa)[1]+' · você: '+(meuNome||'—')} onClose=${onClose}>
+  <div className="tabs" style=${{marginBottom:10}}>${acoes.map(([k,l])=>html`<button key=${k} className=${ac===k?'on':''} onClick=${()=>setAc(k)}>${l}${k===prox?' •':''}</button>`)}</div>
+  ${ac==='corte'&&html`<div>${op.corte&&html`<div className="sm" style=${{color:'var(--warn)',marginBottom:6}}>Esta OP já teve corte apontado em ${dhBR(op.corte.em)} por ${op.corte.por}. Salvar de novo substitui as quantidades (a matéria-prima não é baixada duas vezes).</div>`}
+   <div className="lb">Peças cortadas por cor e tamanho</div>${tabGrade(qc,setQc)}
+   <div className="sm mut">${ficha?'A matéria-prima da ficha técnica é baixada automaticamente.':'Sem ficha técnica: nenhuma matéria-prima será baixada.'}</div></div>`}
+  ${ac==='separacao'&&html`<div className="sm">Confirma que as peças cortadas foram separadas e conferidas para a costura.</div>`}
+  ${ac==='saida'&&html`<div className="grid g2"><${F} l="Para onde vai"><select className="in" value=${dest} onChange=${e=>setDest(e.target.value)}><option value="">Escolha…</option><option value="interna">🧵 Costura interna</option>${faccoes.filter(f=>f.ativo!==false).map(f=>html`<option key=${f.id} value=${f.id}>🏭 ${f.nome}</option>`)}</select><//>
+   ${dest==='interna'?html`<${F} l="Quem vai costurar"><input className="in" list="pcp-cost" value=${cost} onInput=${e=>setCost(e.target.value)}/><datalist id="pcp-cost">${(colaboradores||[]).map(c=>html`<option key=${c.id} value=${c.nome}/>`)}</datalist><//>`:html`<div></div>`}
+   <${F} l="Peças enviadas"><input className="in tab" inputMode="numeric" value=${qEnv} onInput=${e=>setQEnv(e.target.value.replace(/\D/g,''))}/><//><${F} l="Retorno previsto"><input className="in" type="date" value=${prev} onInput=${e=>setPrev(e.target.value)}/><//></div>`}
+  ${ac==='retorno'&&html`<div>${envios.length>1&&html`<${F} l="De qual saída"><select className="in" value=${envIx} onChange=${e=>setEnvIx(+e.target.value)}>${envios.map((x,k)=>html`<option key=${k} value=${k}>${dBR(x.em)} · ${x.faccaoNome||x.costureira} · ${x.qtd} peças</option>`)}</select><//>`}
+   ${envios[envIx]&&html`<div className="sm" style=${{marginBottom:6}}>Costurado por: <b>${envios[envIx].faccaoNome||envios[envIx].costureira}</b></div>`}
+   <div className="lb">Peças que voltaram prontas (entram no estoque da loja agora)</div>${tabGrade(qr,setQr)}
+   <${F} l="Perdas / defeitos (não entram no estoque)"><input className="in tab" inputMode="numeric" value=${perdas} onInput=${e=>setPerdas(e.target.value.replace(/\D/g,''))}/><//></div>`}
+  <${F} l="Observação"><input className="in" value=${obs} onInput=${e=>setObs(e.target.value)}/><//>
+  <div className="row" style=${{justifyContent:'flex-end',marginTop:10}}><button className="btn" onClick=${onClose}>Fechar</button><button className="btn p" disabled=${s} onClick=${salvar}>${s?'Salvando…':'Confirmar apontamento'}</button></div><//>`}
+
+function PcpBipar(D){const {ops,setApontar,toast}=D;const [cod,setCod]=useState('');const [cam,setCam]=useState(false);const inp=useRef(null);
+ const achar=t=>{t=String(t||'').trim();const m=t.match(/^OP:(.+)$/i);const op=m?ops.find(o=>o.id===m[1]):ops.find(o=>String(o.numero)===t.replace(/\D/g,''));
+  if(!op){ljBip(false);toast('OP não encontrada: '+t,1);return'Não encontrada'}if(['concluida','cancelada'].includes(op.etapa)){ljBip(false);toast('OP #'+op.numero+' já está '+pcpEt(op.etapa)[1].toLowerCase(),1);return'OP #'+op.numero+' encerrada'}
+  ljBip(true);setCam(false);setApontar({id:op.id});return'OP #'+op.numero};
+ useEffect(()=>{inp.current&&inp.current.focus()},[]);
+ const hoje=diaSP();const recentes=ops.flatMap(o=>(o.hist||[]).filter(h=>diaSP(h.em)===hoje).map(h=>({...h,op:o}))).sort((a,b)=>String(b.em).localeCompare(String(a.em))).slice(0,30);
+ return html`<div className="grid g2" style=${{alignItems:'start'}}><div className="card pad"><h2 style=${{marginTop:0}}>Bipar ficha da OP</h2>
+  <div className="sm mut" style=${{marginBottom:8}}>Use o leitor USB (o cursor fica no campo) ou a câmera do celular no QR da ficha. Também dá para digitar o número da OP.</div>
+  <div className="row"><input ref=${inp} className="in" style=${{flex:1,fontSize:18}} placeholder="Bipe ou digite o nº da OP" value=${cod} onInput=${e=>setCod(e.target.value)} onKeyDown=${e=>{if(e.key==='Enter'&&cod.trim()){achar(cod);setCod('')}}}/><button className="btn" onClick=${()=>{if(cod.trim()){achar(cod);setCod('')}}}>Abrir</button></div>
+  <button className="btn" style=${{marginTop:10}} onClick=${()=>setCam(!cam)}>${cam?'Fechar câmera':'📷 Ler com a câmera'}</button>
+  ${cam&&html`<div style=${{marginTop:10}}><${LjCamera} onCodigo=${achar}/></div>`}</div>
+  <div className="card pad"><h2 style=${{marginTop:0}}>Apontamentos de hoje</h2>${!recentes.length?html`<div className="mut sm">Nada apontado hoje.</div>`:recentes.map((h,k)=>html`<div key=${k} style=${{padding:'6px 0',borderBottom:'1px solid var(--line)'}}><b>OP #${h.op.numero}</b> · ${h.obs}<div className="sm mut">${dhBR(h.em)} · ${h.por}</div></div>`)}</div></div>`}
+
+/* ---------- facções ---------- */
+function PcpFaccoes(D){const {faccoes,ops,pode}=D;const [ed,setEd]=useState(null);
+ const naFac=f=>sum(ops.filter(o=>!['concluida','cancelada'].includes(o.etapa)),o=>sum((o.envios||[]).map((e,k)=>({e,k})).filter(x=>x.e.faccaoId===f.id),x=>x.e.qtd-sum((o.retornos||[]).filter(r=>r.envio===x.k),r=>sum(r.itens||[],i=>i.qtd)+(Number(r.perdas)||0))));
+ return html`<div><div className="row between" style=${{marginBottom:10}}><div className="sub">Facções de costura parceiras: contato, valores e o que está com cada uma agora.</div>${pode('produtos')&&html`<button className="btn p" onClick=${()=>setEd({})}><${Ic} n="plus"/>Nova facção</button>`}</div>
+  ${!faccoes.length?html`<div className="card pad mut" style=${{textAlign:'center'}}>Nenhuma facção cadastrada.</div>`:html`<div className="grid g3">${faccoes.sort((a,b)=>(a.nome||'').localeCompare(b.nome||'')).map(f=>{const n=naFac(f);return html`<div key=${f.id} className="card pad hov" style=${{cursor:'pointer',opacity:f.ativo===false?.55:1}} onClick=${()=>setEd(f)}>
+   <div className="row" style=${{alignItems:'flex-start'}}>${f.foto?html`<img src=${f.foto} style=${{width:56,height:56,borderRadius:10,objectFit:'cover'}}/>`:html`<div style=${{width:56,height:56,borderRadius:10,background:'var(--soft)',display:'grid',placeItems:'center',fontSize:24}}>🏭</div>`}
+    <div className="grow"><div className="b">${f.nome}</div><div className="sm mut">${[f.responsavel,f.cidade].filter(Boolean).join(' · ')}</div>${f.whatsapp&&html`<div className="sm">${fone(f.whatsapp)}</div>`}</div></div>
+   <div className="row between sm" style=${{marginTop:8}}><span>${f.servicos||'Costura'}</span><span>${Number(f.valorPeca)>0?moeda(f.valorPeca)+'/peça':''}</span></div>
+   <div className="sm" style=${{marginTop:4,color:n?'var(--vio)':''}}>${n?n+' peças com a facção agora':'Nada com a facção agora'}</div></div>`})}</div>`}
+  ${ed&&html`<${PcpFaccaoForm} ...${D} f=${ed} onClose=${()=>setEd(null)}/>`}</div>`}
+function PcpFaccaoForm(D){const {f:f0,db,toast,onClose}=D;const [f,setF]=useState({ativo:true,...f0});const [s,setS]=useState(false);const set=(k,v)=>setF(x=>({...x,[k]:v}));
+ const foto=async file=>{try{toast('Enviando foto…');set('foto',await ljFoto(file,'pcp/faccoes',900))}catch(e){toast(e.message,1)}};
+ const salvar=async()=>{if(!(f.nome||'').trim())return toast('Informe o nome',1);setS(true);try{const id=f.id||('fc'+uid());const {id:_,...d}=f;await db.doc('pcpFaccoes/'+id).set({...d,nome:f.nome.trim(),whatsapp:dig(f.whatsapp),valorPeca:r2(pn(f.valorPeca)),prazoDias:parseInt(f.prazoDias)||0,atualizadoEm:new Date().toISOString()});toast('Facção salva');onClose()}catch(e){toast(e.message,1);setS(false)}};
+ return html`<${Modal} title=${f.id?'Facção · '+f.nome:'Nova facção'} onClose=${onClose}>
+  <div className="row" style=${{alignItems:'flex-start',gap:12}}><${pcpFotoBox} url=${f.foto} onFile=${foto}/><div className="grow grid g2">
+   <${F} l="Nome da facção"><input className="in" value=${f.nome||''} onInput=${e=>set('nome',e.target.value)}/><//><${F} l="Responsável"><input className="in" value=${f.responsavel||''} onInput=${e=>set('responsavel',e.target.value)}/><//>
+   <${F} l="WhatsApp"><input className="in" value=${f.whatsapp||''} onInput=${e=>set('whatsapp',e.target.value)}/><//><${F} l="Cidade"><input className="in" value=${f.cidade||''} onInput=${e=>set('cidade',e.target.value)}/><//></div></div>
+  <${F} l="Endereço"><input className="in" value=${f.endereco||''} onInput=${e=>set('endereco',e.target.value)}/><//>
+  <div className="grid g3"><${F} l="Serviços"><input className="in" placeholder="Costura completa, overloque, acabamento…" value=${f.servicos||''} onInput=${e=>set('servicos',e.target.value)}/><//>
+   <${F} l="Valor por peça (R$)"><input className="in tab" inputMode="decimal" value=${f.valorPeca||''} onInput=${e=>set('valorPeca',e.target.value)}/><//><${F} l="Prazo médio (dias)"><input className="in tab" inputMode="numeric" value=${f.prazoDias||''} onInput=${e=>set('prazoDias',e.target.value)}/><//></div>
+  <${F} l="Observações"><textarea className="in" value=${f.obs||''} onInput=${e=>set('obs',e.target.value)}></textarea><//>
+  <label className="row"><input type="checkbox" checked=${f.ativo!==false} onChange=${e=>set('ativo',e.target.checked)}/>Ativa</label>
+  <div className="row" style=${{justifyContent:'flex-end',marginTop:10}}>${f.whatsapp&&html`<a className="btn" target="_blank" rel="noopener" href=${'https://wa.me/55'+dig(f.whatsapp)}><${Ic} n="wa"/>WhatsApp</a>`}<button className="btn" onClick=${onClose}>Cancelar</button><button className="btn p" disabled=${s} onClick=${salvar}>Salvar</button></div><//>`}
+
+/* ---------- matéria-prima (tecidos, aviamentos) ---------- */
+function PcpMateriais(D){const {materiais,db,pode}=D;const [ed,setEd]=useState(null);const [mv,setMv]=useState(null);const [q,setQ]=useState('');const [hist,setHist]=useState(null);
+ const L=materiais.filter(m=>!q||(m.nome+' '+(m.cor||'')+' '+(m.codigo||'')+' '+(m.fornecedor||'')).toLowerCase().includes(q.toLowerCase())).sort((a,b)=>(a.nome||'').localeCompare(b.nome||''));
+ return html`<div><div className="row between" style=${{marginBottom:10}}><input className="in" style=${{width:260}} placeholder="Buscar tecido, cor, código…" value=${q} onInput=${e=>setQ(e.target.value)}/>${pode('produtos')&&html`<button className="btn p" onClick=${()=>setEd({})}><${Ic} n="plus"/>Nova matéria-prima</button>`}</div>
+  ${!L.length?html`<div className="card pad mut" style=${{textAlign:'center'}}>Cadastre os tecidos, linhas, etiquetas e embalagens usados na fábrica.</div>`:html`<div className="card" style=${{overflow:'auto'}}><table><thead><tr><th></th><th>Material</th><th>Tipo</th><th>Composição</th><th className="r">Estoque</th><th className="r">Custo</th><th></th></tr></thead><tbody>
+   ${L.map(m=>{const bx=Number(m.estoqueMin)>0&&(Number(m.estoque)||0)<Number(m.estoqueMin);return html`<tr key=${m.id}><td style=${{width:44}}>${m.foto&&html`<img src=${m.foto} style=${{width:38,height:38,borderRadius:6,objectFit:'cover'}}/>`}</td>
+    <td className="hov" style=${{cursor:'pointer'}} onClick=${()=>setEd(m)}><div className="b">${m.nome}</div><div className="sm mut">${[m.codigo,m.cor,m.fornecedor].filter(Boolean).join(' · ')}</div></td>
+    <td className="sm">${(PCP_TIPOS.find(t=>t[0]===m.tipo)||['',m.tipo||''])[1].split(' (')[0]}</td><td className="sm">${[m.composicao,m.gramatura&&m.gramatura+' g/m²',m.largura&&m.largura+' m larg.'].filter(Boolean).join(' · ')}</td>
+    <td className="r" style=${{color:bx?'var(--red2)':''}}><b>${num(m.estoque||0,3)}</b> ${m.unidade||''}${bx?html`<div className="sm">mín. ${num(m.estoqueMin,3)}</div>`:''}</td><td className="r sm">${Number(m.custo)>0?moeda(m.custo)+'/'+(m.unidade||'un'):'—'}</td>
+    <td className="r" style=${{whiteSpace:'nowrap'}}>${pode('produtos')&&html`<button className="btn sm" onClick=${()=>setMv({m,t:'entrada'})}>+ Entrada</button> <button className="btn sm" onClick=${()=>setMv({m,t:'saida'})}>− Saída</button> `}<button className="btn sm" onClick=${()=>setHist(m)}>Histórico</button></td></tr>`})}</tbody></table></div>`}
+  ${ed&&html`<${PcpMaterialForm} ...${D} m=${ed} onClose=${()=>setEd(null)}/>`}
+  ${mv&&html`<${PcpMatMovForm} ...${D} m=${mv.m} tipo=${mv.t} onClose=${()=>setMv(null)}/>`}
+  ${hist&&html`<${PcpMatHist} ...${D} m=${hist} onClose=${()=>setHist(null)}/>`}</div>`}
+function PcpMaterialForm(D){const {m:m0,db,toast,onClose,fornecedores}=D;const [m,setM]=useState({tipo:'tecido',unidade:'m',...m0});const [s,setS]=useState(false);const set=(k,v)=>setM(x=>({...x,[k]:v}));
+ const foto=async file=>{try{toast('Enviando foto…');set('foto',await ljFoto(file,'pcp/materiais',900))}catch(e){toast(e.message,1)}};
+ const salvar=async()=>{if(!(m.nome||'').trim())return toast('Informe o nome',1);setS(true);try{const novo=!m.id;const id=m.id||('mt'+uid());const {id:_,...d}=m;
+   await db.doc('pcpMateriais/'+id).set({...d,nome:m.nome.trim(),custo:r2(pn(m.custo)),estoqueMin:r3(pn(m.estoqueMin)),estoque:novo?r3(pn(m.estoque)):Number(m0.estoque)||0,atualizadoEm:new Date().toISOString()});toast('Matéria-prima salva');onClose()}catch(e){toast(e.message,1);setS(false)}};
+ return html`<${Modal} lg title=${m.id?m.nome:'Nova matéria-prima'} onClose=${onClose}>
+  <div className="row" style=${{alignItems:'flex-start',gap:12}}><${pcpFotoBox} url=${m.foto} onFile=${foto}/><div className="grow grid g3">
+   <${F} l="Nome"><input className="in" placeholder="Malha penteada 30.1 preta" value=${m.nome||''} onInput=${e=>set('nome',e.target.value)}/><//>
+   <${F} l="Tipo"><select className="in" value=${m.tipo} onChange=${e=>set('tipo',e.target.value)}>${PCP_TIPOS.map(([k,l])=>html`<option key=${k} value=${k}>${l}</option>`)}</select><//>
+   <${F} l="Código"><input className="in" value=${m.codigo||''} onInput=${e=>set('codigo',e.target.value)}/><//>
+   <${F} l="Cor"><input className="in" value=${m.cor||''} onInput=${e=>set('cor',e.target.value)}/><//><${F} l="Composição"><input className="in" placeholder="100% algodão penteado" value=${m.composicao||''} onInput=${e=>set('composicao',e.target.value)}/><//>
+   <${F} l="Fornecedor"><input className="in" list="pcp-forn" value=${m.fornecedor||''} onInput=${e=>set('fornecedor',e.target.value)}/><datalist id="pcp-forn">${(fornecedores||[]).map(x=>html`<option key=${x.id} value=${x.nome||x.razao||''}/>`)}</datalist><//></div></div>
+  <div className="grid g4"><${F} l="Unidade"><select className="in" value=${m.unidade} onChange=${e=>set('unidade',e.target.value)}>${PCP_UN.map(u=>html`<option key=${u}>${u}</option>`)}</select><//>
+   <${F} l=${'Custo por '+m.unidade+' (R$)'}><input className="in tab" inputMode="decimal" value=${m.custo||''} onInput=${e=>set('custo',e.target.value)}/><//>
+   <${F} l="Gramatura (g/m²)"><input className="in tab" value=${m.gramatura||''} onInput=${e=>set('gramatura',e.target.value)}/><//><${F} l="Largura (m)"><input className="in tab" value=${m.largura||''} onInput=${e=>set('largura',e.target.value)}/><//>
+   ${!m.id&&html`<${F} l=${'Estoque inicial ('+m.unidade+')'}><input className="in tab" inputMode="decimal" value=${m.estoque||''} onInput=${e=>set('estoque',e.target.value)}/><//>`}
+   <${F} l=${'Estoque mínimo ('+m.unidade+')'}><input className="in tab" inputMode="decimal" value=${m.estoqueMin||''} onInput=${e=>set('estoqueMin',e.target.value)}/><//></div>
+  <${F} l="Observações"><textarea className="in" value=${m.obs||''} onInput=${e=>set('obs',e.target.value)}></textarea><//>
+  <div className="row" style=${{justifyContent:'flex-end',marginTop:10}}><button className="btn" onClick=${onClose}>Cancelar</button><button className="btn p" disabled=${s} onClick=${salvar}>Salvar</button></div><//>`}
+function PcpMatMovForm(D){const {m,tipo,db,toast,meuNome,onClose}=D;const [q,setQ]=useState('');const [obs,setObs]=useState('');const [s,setS]=useState(false);
+ const ok=async()=>{const v=pn(q);if(!(v>0))return toast('Informe a quantidade',1);setS(true);try{await pcpMovMat(db,m,tipo==='entrada'?v:-v,tipo,obs||(tipo==='entrada'?'Entrada / compra':'Saída manual'),'',meuNome||'');toast('Lançado');onClose()}catch(e){toast(e.message,1);setS(false)}};
+ return html`<${Modal} title=${(tipo==='entrada'?'Entrada · ':'Saída · ')+m.nome} sub=${'Estoque atual: '+num(m.estoque||0,3)+' '+(m.unidade||'')} onClose=${onClose}>
+  <div className="grid g2"><${F} l=${'Quantidade ('+(m.unidade||'')+')'}><input className="in tab" inputMode="decimal" autoFocus value=${q} onInput=${e=>setQ(e.target.value)}/><//><${F} l="Observação"><input className="in" placeholder=${tipo==='entrada'?'NF 1234, rolo…':'Motivo'} value=${obs} onInput=${e=>setObs(e.target.value)}/><//></div>
+  <div className="row" style=${{justifyContent:'flex-end',marginTop:10}}><button className="btn" onClick=${onClose}>Cancelar</button><button className="btn p" disabled=${s} onClick=${ok}>Lançar</button></div><//>`}
+function PcpMatHist(D){const {m,db,onClose}=D;const h=useCol(db,'pcpMatMov');const L=h.rows.filter(x=>x.matId===m.id).sort((a,b)=>String(b.em).localeCompare(String(a.em))).slice(0,200);
+ return html`<${Modal} title=${'Histórico · '+m.nome} onClose=${onClose}>${!L.length?html`<div className="mut">Sem movimentações.</div>`:html`<table><thead><tr><th>Data</th><th>Movimento</th><th className="r">Qtd</th><th className="r">Saldo</th></tr></thead><tbody>
+  ${L.map(x=>html`<tr key=${x.id}><td className="sm">${dhBR(x.em)}<div className="mut">${x.por}</div></td><td className="sm">${x.obs}</td><td className="r" style=${{color:x.delta<0?'var(--red2)':'var(--ok)'}}>${x.delta>0?'+':''}${num(x.delta,3)}</td><td className="r">${num(x.saldo,3)} ${x.unidade}</td></tr>`)}</tbody></table>`}<//>`}
+
+/* ---------- fichas técnicas (composição do produto) ---------- */
+function PcpFichas(D){const {produtos,fichas,materiais}=D;const [ed,setEd]=useState(null);const base=pcpProdutosBase(produtos);
+ const custo=f=>sum(f?.materiais||[],it=>(Number((materiais.find(m=>m.id===it.matId)||{}).custo)||0)*(Number(it.consumo)||0))+sum(f?.operacoes||[],o=>Number(o.custo)||0);
+ return html`<div><div className="sub" style=${{marginBottom:10}}>A ficha técnica diz do que cada produto é feito: tecido e aviamentos por peça, composição, fotos e operações. O corte da OP baixa a matéria-prima por ela.</div>
+  <div className="grid g3">${base.map(p=>{const f=fichas.find(x=>x.id===p.id);return html`<div key=${p.id} className="card pad hov" style=${{cursor:'pointer'}} onClick=${()=>setEd(p)}>
+   <div className="row" style=${{alignItems:'flex-start'}}><img src=${(f?.fotos||[])[0]||(p.fotos||[])[0]||''} style=${{width:60,height:72,borderRadius:8,objectFit:'cover',background:'var(--soft)'}}/>
+    <div className="grow"><div className="b">${p.nome}</div><div className="sm mut">${p.codigo||''}</div>
+     ${f?html`<div className="sm" style=${{marginTop:4}}>${f.composicao||''}</div><div className="sm">${(f.materiais||[]).length} material(is) · custo de produção ${moeda(custo(f))}/peça</div>`:html`<span className="badge b-warn" style=${{marginTop:6}}>Sem ficha técnica</span>`}</div></div></div>`})}</div>
+  ${ed&&html`<${PcpFichaForm} ...${D} p=${ed} onClose=${()=>setEd(null)}/>`}</div>`}
+function PcpFichaForm(D){const {p,fichas,materiais,db,toast,meuNome,onClose}=D;const f0=fichas.find(x=>x.id===p.id)||{};
+ const [f,setF]=useState({composicao:'',fotos:[],materiais:[],operacoes:[{nome:'Corte',setor:'Corte',custo:''},{nome:'Costura',setor:'Facção / costura',custo:''},{nome:'Acabamento e embalagem',setor:'Acabamento',custo:''}],obs:'',...f0});const [s,setS]=useState(false);const set=(k,v)=>setF(x=>({...x,[k]:v}));
+ const cores=[...new Set((p.variantes||[]).map(v=>v.cor).filter(Boolean))];
+ const addFoto=async file=>{try{toast('Enviando foto…');const u=await ljFoto(file,'pcp/fichas/'+p.id,1400);set('fotos',[...(f.fotos||[]),u])}catch(e){toast(e.message,1)}};
+ const custoMat=sum(f.materiais||[],it=>(Number((materiais.find(m=>m.id===it.matId)||{}).custo)||0)*(pn(it.consumo)||0));const custoOp=sum(f.operacoes||[],o=>pn(o.custo)||0);
+ const salvar=async()=>{setS(true);try{await db.doc('pcpFichas/'+p.id).set({...f,prodId:p.id,prodNome:p.nome,materiais:(f.materiais||[]).filter(it=>it.matId&&pn(it.consumo)>0).map(it=>({...it,consumo:r3(pn(it.consumo))})),operacoes:(f.operacoes||[]).filter(o=>(o.nome||'').trim()).map(o=>({...o,custo:r2(pn(o.custo))})),custoUnit:r2(custoMat+custoOp),atualizadoEm:new Date().toISOString(),atualizadoPor:meuNome||''});toast('Ficha técnica salva');onClose()}catch(e){toast(e.message,1);setS(false)}};
+ const linha=(k,arr,campo,v)=>set(k,arr.map((x,j)=>j===campo.j?{...x,[campo.c]:v}:x));
+ return html`<${Modal} lg title=${'Ficha técnica · '+p.nome} sub=${'Custo de produção: '+moeda(custoMat+custoOp)+' por peça (material '+moeda(custoMat)+' + operações '+moeda(custoOp)+')'} onClose=${onClose}>
+  <div className="lb">Fotos (molde, peça pronta, detalhes)</div><div className="row" style=${{flexWrap:'wrap',gap:8,marginBottom:10}}>${(f.fotos||[]).map((u,k)=>html`<div key=${u} style=${{position:'relative'}}><img src=${u} style=${{width:88,height:88,objectFit:'cover',borderRadius:10}}/><button className="btn sm" style=${{position:'absolute',top:2,right:2,padding:'0 6px'}} onClick=${()=>set('fotos',f.fotos.filter((_,j)=>j!==k))}>×</button></div>`)}<${pcpFotoBox} onFile=${addFoto} label="+ Foto"/></div>
+  <${F} l="Composição"><input className="in" placeholder="100% algodão penteado · malha 30.1 · gola ribana com reforço ombro a ombro" value=${f.composicao} onInput=${e=>set('composicao',e.target.value)}/><//>
+  <div className="row between" style=${{marginTop:10}}><div className="lb">Matéria-prima por peça</div><button className="btn sm" onClick=${()=>set('materiais',[...(f.materiais||[]),{matId:'',consumo:'',cor:''}])}>+ Material</button></div>
+  ${!materiais.length&&html`<div className="sm" style=${{color:'var(--warn)'}}>Cadastre os materiais na aba Matéria-prima primeiro.</div>`}
+  <table><tbody>${(f.materiais||[]).map((it,j)=>{const m=materiais.find(x=>x.id===it.matId);return html`<tr key=${j}><td><select className="in" value=${it.matId} onChange=${e=>linha('materiais',f.materiais,{j,c:'matId'},e.target.value)}><option value="">Material…</option>${materiais.map(x=>html`<option key=${x.id} value=${x.id}>${x.nome}${x.cor?' · '+x.cor:''}</option>`)}</select></td>
+   <td style=${{width:150}}><div className="row" style=${{flexWrap:'nowrap'}}><input className="in tab" inputMode="decimal" placeholder="0,35" value=${it.consumo} onInput=${e=>linha('materiais',f.materiais,{j,c:'consumo'},e.target.value)}/><span className="sm">${m?.unidade||''}</span></div></td>
+   <td style=${{width:170}}><select className="in" value=${it.cor||''} onChange=${e=>linha('materiais',f.materiais,{j,c:'cor'},e.target.value)}><option value="">Todas as cores</option>${cores.map(c=>html`<option key=${c}>${c}</option>`)}</select></td>
+   <td className="r sm" style=${{width:90}}>${m&&Number(m.custo)>0?moeda(m.custo*(pn(it.consumo)||0)):''}</td><td style=${{width:36}}><button className="btn sm" onClick=${()=>set('materiais',f.materiais.filter((_,k)=>k!==j))}>×</button></td></tr>`})}</tbody></table>
+  <div className="sm mut">Tecido que muda com a cor: adicione uma linha por cor (ex.: malha preta só para a cor PRETO).</div>
+  <div className="row between" style=${{marginTop:10}}><div className="lb">Operações e custo por peça</div><button className="btn sm" onClick=${()=>set('operacoes',[...(f.operacoes||[]),{nome:'',setor:'',custo:''}])}>+ Operação</button></div>
+  <table><tbody>${(f.operacoes||[]).map((o,j)=>html`<tr key=${j}><td><input className="in" placeholder="Operação" value=${o.nome} onInput=${e=>linha('operacoes',f.operacoes,{j,c:'nome'},e.target.value)}/></td><td><input className="in" placeholder="Setor" value=${o.setor||''} onInput=${e=>linha('operacoes',f.operacoes,{j,c:'setor'},e.target.value)}/></td>
+   <td style=${{width:120}}><input className="in tab" inputMode="decimal" placeholder="R$" value=${o.custo} onInput=${e=>linha('operacoes',f.operacoes,{j,c:'custo'},e.target.value)}/></td><td style=${{width:36}}><button className="btn sm" onClick=${()=>set('operacoes',f.operacoes.filter((_,k)=>k!==j))}>×</button></td></tr>`)}</tbody></table>
+  <${F} l="Observações de produção"><textarea className="in" value=${f.obs||''} onInput=${e=>set('obs',e.target.value)}></textarea><//>
+  <div className="row" style=${{justifyContent:'flex-end',marginTop:10}}><button className="btn" onClick=${onClose}>Cancelar</button><button className="btn p" disabled=${s} onClick=${salvar}>Salvar ficha</button></div><//>`}
+
+/* ================= vendas do UpSeller (XML / planilha) → baixa no estoque pelo SKU ================= */
+function LjUpseller(ctx){const {db,produtos,toast,meuNome,pode}=ctx;const imp=useCol(db,'lojaUpseller');const map=useCol(db,'lojaSkuMap');
+ const [peds,setPeds]=useState([]);const [lendo,setLendo]=useState(false);const [s,setS]=useState(false);const [prog,setProg]=useState('');const [drag,setDrag]=useState(false);
+ const vars=useMemo(()=>ljTodasVars(pcpProdutosBase(produtos)),[produtos]);
+ const porSku=useMemo(()=>{const m=new Map();for(const v of vars)if(v.sku)m.set(skuN(v.sku),v);for(const x of map.rows){const v=vars.find(y=>y.prodId===x.prodId&&y.id===x.varId);if(v)m.set(skuN(x.sku),v)}return m},[vars,map.rows]);
+ const feitos=useMemo(()=>new Set(imp.rows.map(r=>r.id)),[imp.rows]);const idDe=c=>'up'+hashTxt(String(c));
+ const ler=async files=>{setLendo(true);const out=[];try{for(const fl of files){const n=fl.name.toLowerCase();
+   if(n.endsWith('.zip')){for(const x of await unzipTextos(await fl.arrayBuffer()))out.push(...lerXmlPedidos(x.texto,x.nome))}
+   else if(n.endsWith('.xml'))out.push(...lerXmlPedidos(await fl.text(),fl.name));
+   else out.push(...await lerPlanilhaPedidos(fl))}
+  const m=new Map();for(const p of out)m.set(p.chave,p);setPeds([...m.values()]);if(!out.length)toast('Não encontrei pedidos nesses arquivos',1)}catch(e){toast(e.message,1)}setLendo(false)};
+ const novos=peds.filter(p=>!feitos.has(idDe(p.chave)));const semSku=[...new Set(novos.flatMap(p=>p.itens.filter(i=>!porSku.get(skuN(i.sku))).map(i=>i.sku)))];
+ const pecas=sum(novos,p=>sum(p.itens.filter(i=>porSku.get(skuN(i.sku))),i=>i.qtd));
+ const mapear=async(sku,key)=>{const v=vars.find(x=>x.prodId+'|'+x.id===key);if(!v)return;await db.doc('lojaSkuMap/'+skuId(sku)).set({sku,prodId:v.prodId,varId:v.id,em:new Date().toISOString(),por:meuNome||''});toast('SKU '+sku+' ligado a '+v.p.nome+' '+ljNomeVar(v))};
+ const abater=async()=>{if(!novos.length)return;if(!confirm('Abater '+pecas+' peças do estoque de '+novos.length+' pedido(s) do UpSeller?'))return;setS(true);let n=0,erros=[];
+  for(const p of novos){const itens=[];for(const i of p.itens){const v=porSku.get(skuN(i.sku));if(!v){itens.push({sku:i.sku,qtd:i.qtd,semSku:true});continue}
+    try{const saldo=await pcpMovLoja(v.prodId,v.id,-i.qtd,'venda','Venda UpSeller'+(p.pedido?' pedido '+p.pedido:'')+(p.nota?' NF '+p.nota:''),'upseller:'+(p.pedido||p.nota||p.chave).slice(0,60),meuNome||'',true);itens.push({sku:i.sku,qtd:i.qtd,prodId:v.prodId,varId:v.id,saldo})}
+    catch(e){erros.push(i.sku+': '+e.message);itens.push({sku:i.sku,qtd:i.qtd,erro:e.message})}}
+   await db.doc('lojaUpseller/'+idDe(p.chave)).set({chave:p.chave,pedido:p.pedido||'',nota:p.nota||'',cliente:p.cliente||'',itens,pecas:sum(itens.filter(i=>i.prodId),i=>i.qtd),em:new Date().toISOString(),por:meuNome||''});n++;setProg(n+'/'+novos.length)}
+  setS(false);setProg('');toast(n+' pedido(s) baixados do estoque'+(erros.length?' · '+erros.length+' erro(s)':''),erros.length?1:0)};
+ const ult=[...imp.rows].sort((a,b)=>String(b.em).localeCompare(String(a.em))).slice(0,60);
+ return html`<div><div className="sub" style=${{marginBottom:10}}>Jogue os XML (NF-e), o ZIP de XMLs ou a planilha de pedidos exportados do UpSeller. Cada item abate o estoque pelo SKU (ex.: TSF PRETO M). Pedido já importado não abate de novo.</div>
+  <label className="card pad" style=${{display:'block',textAlign:'center',border:'2px dashed '+(drag?'var(--acc, #7c3aed)':'var(--line)'),cursor:'pointer'}} onDragOver=${e=>{e.preventDefault();setDrag(true)}} onDragLeave=${()=>setDrag(false)} onDrop=${e=>{e.preventDefault();setDrag(false);ler([...e.dataTransfer.files])}}>
+   <b>${lendo?'Lendo arquivos…':'Clique ou arraste aqui os XML / ZIP / planilha do UpSeller'}</b><div className="sm mut">.xml · .zip · .xlsx · .csv</div><input type="file" multiple accept=".xml,.zip,.xlsx,.xls,.csv" style=${{display:'none'}} onChange=${e=>{ler([...e.target.files]);e.target.value=''}}/></label>
+  ${peds.length>0&&html`<div className="card pad" style=${{marginTop:12}}><div className="row between"><div><b>${peds.length} pedido(s) lidos</b> · ${novos.length} novos · ${peds.length-novos.length} já importados · <b>${pecas} peças</b> para abater</div>
+    <button className="btn p" disabled=${s||!novos.length||!pode('produtos')} onClick=${abater}>${s?'Abatendo… '+prog:'Abater estoque'}</button></div>
+   ${semSku.length>0&&html`<div style=${{marginTop:10}}><div className="b" style=${{color:'var(--warn)'}}>${semSku.length} SKU(s) sem produto na loja: ligue uma vez e o sistema lembra.</div>
+    ${semSku.map(sk=>html`<div key=${sk} className="row" style=${{marginTop:6}}><code style=${{minWidth:180}}>${sk}</code><select className="in" style=${{maxWidth:420}} onChange=${e=>e.target.value&&mapear(sk,e.target.value)}><option value="">Ligar a…</option>${vars.map(v=>html`<option key=${v.prodId+v.id} value=${v.prodId+'|'+v.id}>${v.p.nome} · ${ljNomeVar(v)}${v.sku?' ('+v.sku+')':''}</option>`)}</select></div>`)}</div>`}
+   <div style=${{overflow:'auto',marginTop:10,maxHeight:320}}><table><thead><tr><th>Pedido / NF</th><th>Itens</th><th></th></tr></thead><tbody>${peds.map(p=>html`<tr key=${p.chave}><td className="sm">${p.pedido||'—'}${p.nota?' · NF '+p.nota:''}<div className="mut">${p.cliente||''}</div></td>
+    <td className="sm">${p.itens.map((i,k)=>{const v=porSku.get(skuN(i.sku));return html`<div key=${k}>${i.qtd}× <code>${i.sku}</code> ${v?html`<span className="mut">→ ${ljNomeVar(v)} (estoque ${v.estoque})</span>`:html`<span style=${{color:'var(--warn)'}}>sem produto</span>`}</div>`})}</td>
+    <td>${feitos.has(idDe(p.chave))?html`<span className="badge b-ok">Já abatido</span>`:html`<span className="badge b-info">Novo</span>`}</td></tr>`)}</tbody></table></div></div>`}
+  <h2 style=${{margin:'16px 0 6px'}}>Últimas importações</h2>
+  ${!ult.length?html`<div className="mut sm">Nenhuma venda do UpSeller importada ainda.</div>`:html`<div className="card" style=${{overflow:'auto'}}><table><thead><tr><th>Quando</th><th>Pedido / NF</th><th className="r">Peças</th><th>Por</th></tr></thead><tbody>${ult.map(r=>html`<tr key=${r.id}><td className="sm">${dhBR(r.em)}</td><td className="sm">${r.pedido||'—'}${r.nota?' · NF '+r.nota:''}${(r.itens||[]).some(i=>i.semSku||i.erro)?html` <span className="badge b-warn">itens sem baixa</span>`:''}</td><td className="r">${r.pecas}</td><td className="sm">${r.por}</td></tr>`)}</tbody></table></div>`}</div>`}
 
 /* ---------- produtos ---------- */
 function LjProdutos({produtos,ok,setForm,pode,db,toast}){const [q,setQ]=useState('');const [cat,setCat]=useState('');const cats=[...new Set(produtos.map(p=>p.categoria).filter(Boolean))].sort();
@@ -6562,7 +6867,7 @@ function LjProdutoForm({p,produtos,onClose,toast,meuNome,db}){const novo=!p.id;c
   const dados={nome:f.nome.trim(),codigo:(f.codigo||'').trim().toUpperCase(),categoria:(f.categoria||'').trim(),descricao:f.descricao||'',tabelaMedidas:f.tabelaMedidas||'',tabelaMedidasImg:f.tabelaMedidasImg||'',preco:r2(pn(f.preco)),custo:r2(pn(f.custo)),minimo:Math.max(1,parseInt(f.minimo)||1),
    destaque:!!f.destaque,ativo:f.ativo!==false,ordem:parseInt(f.ordem)||0,tags:f.tags||[],fotos:f.fotos,cores:f.cores.map(c=>({nome:c.nome.trim(),hex:c.hex||'',foto:c.foto||''})),
    faixas:(f.faixas||[]).map(x=>({min:parseInt(x.min)||0,preco:r2(pn(x.preco))})).filter(x=>x.min>1&&x.preco>0).sort((a,b)=>a.min-b.min),promo,
-   personalizado:{ativo:!!f.personalizado?.ativo,encomenda:f.personalizado?.encomenda!==false,prazoDias:Math.max(0,parseInt(f.personalizado?.prazoDias)||0),minArtes:Math.max(1,parseInt(f.personalizado?.minArtes)||1),instrucoes:(f.personalizado?.instrucoes||'').trim(),areas:(f.personalizado?.areas||LJ_PERS_AREAS).map(a=>({id:a.id,nome:(a.nome||'').trim()||a.id,dica:(a.dica||'').trim()}))},
+   personalizado:{ativo:!!f.personalizado?.ativo,estoqueDe:f.personalizado?.estoqueDe||'',encomenda:!f.personalizado?.estoqueDe&&f.personalizado?.encomenda!==false,prazoDias:Math.max(0,parseInt(f.personalizado?.prazoDias)||0),minArtes:Math.max(1,parseInt(f.personalizado?.minArtes)||1),instrucoes:(f.personalizado?.instrucoes||'').trim(),areas:(f.personalizado?.areas||LJ_PERS_AREAS).map(a=>({id:a.id,nome:(a.nome||'').trim()||a.id,dica:(a.dica||'').trim()}))},
    variantes:vs.map(v=>({id:v.id,cor:(v.cor||'').trim(),tamanho:(v.tamanho||'').trim(),nome:(v.nome||'').trim(),sku:String(v.sku).trim().toUpperCase(),preco:pn(v.preco)>0?r2(pn(v.preco)):null,custo:pn(v.custo)>0?r2(pn(v.custo)):null,foto:fotoDe(v.cor)||'',ativo:v.ativo!==false,estoque:0})),
    criadoEm:p.criadoEm||new Date().toISOString(),atualizadoEm:new Date().toISOString(),atualizadoPor:meuNome||''};
   setS(true);try{const {error}=await window.RP_SB.rpc('loja_salvar_produto',{p_id:id,p_data:dados});if(error)throw new Error(ljErr(error));
@@ -6624,7 +6929,8 @@ function LjProdutoForm({p,produtos,onClose,toast,meuNome,db}){const novo=!p.id;c
    <label className="row b"><input type="checkbox" checked=${!!pz.ativo} onChange=${e=>setPz('ativo',e.target.checked)}/>Produto personalizado: o cliente envia a arte (JPG, PNG ou PDF) na hora da compra</label>
    ${pz.ativo&&html`<div style=${{marginTop:10}}><div className="grid g3"><${F} l="Prazo de produção (dias úteis)"><input className="in tab" inputMode="numeric" value=${pz.prazoDias} onInput=${e=>setPz('prazoDias',e.target.value.replace(/\D/g,''))}/><//>
      <${F} l="Artes obrigatórias" hint="1 = frente OU costas"><select className="in" value=${pz.minArtes} onChange=${e=>setPz('minArtes',+e.target.value)}>${(pz.areas||[]).map((a,i)=>html`<option key=${i} value=${i+1}>${i+1}</option>`)}</select><//>
-     <label className="row" style=${{marginTop:22}}><input type="checkbox" checked=${pz.encomenda!==false} onChange=${e=>setPz('encomenda',e.target.checked)}/>Sob encomenda (vende sem estoque)</label></div>
+     ${pz.estoqueDe?html`<div className="sm" style=${{marginTop:22}}>Vende só o que tem no estoque da peça lisa</div>`:html`<label className="row" style=${{marginTop:22}}><input type="checkbox" checked=${pz.encomenda!==false} onChange=${e=>setPz('encomenda',e.target.checked)}/>Sob encomenda (vende sem estoque)</label>`}</div>
+    <${F} l="Estoque da peça lisa (mesmo SKU)" hint="A personalizada usa e baixa o estoque desse produto: vender uma lisa ou uma personalizada atualiza as duas"><select className="in" value=${pz.estoqueDe||''} onChange=${e=>setPz('estoqueDe',e.target.value)}><option value="">Estoque próprio / sob encomenda</option>${(produtos||[]).filter(x=>x.id!==id&&!x.personalizado?.ativo).map(x=>html`<option key=${x.id} value=${x.id}>${x.nome}${x.codigo?' ('+x.codigo+')':''}</option>`)}</select><//>
     <div className="grid g2">${(pz.areas||[]).map((a,i)=>html`<${F} key=${a.id} l=${'Área '+(i+1)+' ('+a.id+')'}><input className="in" value=${a.nome} onInput=${e=>setPz('areas',pz.areas.map((x,j)=>j===i?{...x,nome:e.target.value}:x))}/><//>`)}</div>
     <${F} l="Texto para o cliente (opcional)"><input className="in" value=${pz.instrucoes} placeholder="Mande sua logo ou desenho em JPG, PNG ou PDF (até 50 MB)…" onInput=${e=>setPz('instrucoes',e.target.value)}/><//>
     <div className="sm mut">As artes caem no pedido (aba Pedidos) com cor, tamanho e quantidade, prontas para baixar. Itens sob encomenda não baixam o estoque da loja.</div></div>`}</div>`})()}
