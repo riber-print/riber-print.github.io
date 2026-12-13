@@ -529,7 +529,7 @@ function telaLogin(msg){if(msg!==undefined)LG.msg=msg;else if(!location.hash.inc
   catch(er){$('#lgm').innerHTML=`<div class="msg e" style="margin-bottom:10px">${esc(er.message)}</div>`;bt.disabled=false;if(er.dados&&er.dados.existe){LG.modo='entrar'}}}}
 
 /* ---------- conta ---------- */
-const ST={aguardando_pagamento:'Aguardando pagamento',confirmado:'Confirmado',separado:'Pronto para retirar',retirado:'Retirado',enviado:'Enviado',cancelado:'Cancelado',expirado:'Expirado'};
+const ST={aguardando_pagamento:'Aguardando pagamento',confirmado:'Confirmado',em_rota:'Saiu para entrega',entregue:'Entregue',separado:'Pronto para retirar',retirado:'Retirado',enviado:'Enviado',cancelado:'Cancelado',expirado:'Expirado'};
 const stNome=p=>p.entrega==='envio'&&p.status==='separado'?'Pronto para envio':ST[p.status]||p.status;
 const PG={mp_pix:'PIX (Mercado Pago)',mp_cartao:'Cartão (Mercado Pago)',pix_manual:'PIX direto',na_loja:'Pagar na retirada'};
 async function telaConta(aba,id){if(!S.token)return telaLogin();aba=aba||'pedidos';
