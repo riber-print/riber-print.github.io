@@ -5605,7 +5605,7 @@ function Expedicao(ctx){const [unif,setUnif]=useState(null);const ativosF=fechAt
   const w=window.open('','_blank');if(!w)return;w.document.write('<html><head><meta charset="utf-8"><title>Romaneio de postagem '+dBR(hoje)+'</title><style>body{font:13px system-ui;margin:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:6px;text-align:left}</style></head><body><h2>'+emp+' · Romaneio de postagem'+(aba==='ml'?' — Ponto Mercado Livre':'')+' · '+dBR(hoje)+'</h2><table><tr><th>Pedido</th><th>Cliente</th><th>Serviço</th><th>CEP</th><th>Rastreio</th><th>Conferido</th></tr>'+L.map(p=>'<tr><td>#'+p.numero+'</td><td>'+String(p.clienteNome||'').replace(/</g,'&lt;')+'</td><td>'+(p.freteServico||'')+'</td><td>'+cepF(p.cepEntrega||'')+'</td><td>'+(p.etiqueta?.rastreio||'')+'</td><td></td></tr>').join('')+'</table><p>Total: '+L.length+' volume(s)</p><script>print()<\/script></body></html>');w.document.close()};
  return html`<div>
   <div className="row between" style=${{marginBottom:12,alignItems:'flex-end',flexWrap:'wrap',gap:8}}><div><h1>Expedição</h1><div className="sub">Pedidos para enviar por frete, para o cliente retirar e para nossos entregadores levarem</div></div>
-   ${aba!=='entregar'&&html`<input className="in" style=${{maxWidth:240}} placeholder="Buscar nº, cliente ou rastreio" value=${busca} onChange=${e=>setBusca(e.target.value)}/>`}</div>
+   ${aba!=='entregar'&&aba!=='checkout'&&html`<input className="in" style=${{maxWidth:240}} placeholder="Buscar nº, cliente ou rastreio" value=${busca} onChange=${e=>setBusca(e.target.value)}/>`}</div>
   <div className="grid" style=${{gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:10,marginBottom:12}}>
    ${[['conferir','🖨️ Buscar / conferir',confL.length,confL.length?confL.filter(p=>!p.avisoExp.vistoEm).length+' ainda não buscados':'nada esperando',confL.length?'#ef4444':'#9ca3af'],['ml','🟡 Postar no ponto ML',pend(G.ml),(pend(G.ml)?(minFalta>0?'até 15:00 · faltam '+(minFalta>=60?Math.floor(minFalta/60)+'h'+String(minFalta%60).padStart(2,'0'):minFalta+' min'):'prazo de hoje encerrado'):'nada pendente')+(G.ml.embalados.length?' · 🎁 '+G.ml.embalados.length+' embalados':'')+(G.ml.saiu.length?' · 🛵 '+G.ml.saiu.length+' saíram':''),pend(G.ml)&&minFalta<=60?(minFalta<=0?'#dc2626':'#f59e0b'):'#eab308'],
      ['enviar','📦 Enviar por frete',pend(G.enviar),G.enviar.prontos.length+' a embalar · 🎁 '+G.enviar.embalados.length+' embalados'+(G.enviar.saiu.length?' · 🛵 '+G.enviar.saiu.length+' saíram':''),'#3b82f6'],
@@ -5615,8 +5615,8 @@ function Expedicao(ctx){const [unif,setUnif]=useState(null);const ativosF=fechAt
      ['', '🎁 Embalados aguardando saída',nEmb,'ao vivo','#0891b2'],
      ['', '✅ Postados / entregues hoje',base.filter(p=>(p.postadoEm&&diaSP(p.postadoEm)===hoje)||(p.entregueEm&&diaSP(p.entregueEm)===hoje&&p.entrega!=='retirada')).length,'ao vivo','#10b981']].map(([k,t,n,sb,cor])=>html`<button key=${t} className="card kpi" style=${{textAlign:'left',cursor:k?'pointer':'default',borderTop:'4px solid '+cor,outline:aba===k?'2px solid '+cor:'none'}} onClick=${()=>{if(k){ir(k);setSub('prontos')}}}><div className="t">${t}</div><div className="v tab">${n}</div><div className="sm mut">${sb}</div></button>`)}</div>
   <div className="tabs" style=${{marginBottom:12,flexWrap:'wrap'}}>
-   ${[['conferir','🖨️ Conferir ('+confL.length+')'],['ml','🟡 Mercado Livre ('+pend(G.ml)+')'],['enviar','📦 Enviar (frete) ('+pend(G.enviar)+')'],['retirar','🏪 Retirar na loja ('+G.retirar.prontos.length+')'],['loja','🏬 Loja própria ('+G.loja.prontos.length+')'],['entregar','🛵 Entregar ('+nEnt+')']].map(([k,l])=>html`<button key=${k} className=${aba===k?'on':''} style=${{fontWeight:700}} onClick=${()=>{ir(k);setSub('prontos')}}>${l}</button>`)}</div>
-  ${aba==='conferir'?html`<div>
+   ${[['checkout','🧾 Checkout (bipar)'],['conferir','🖨️ Conferir ('+confL.length+')'],['ml','🟡 Mercado Livre ('+pend(G.ml)+')'],['enviar','📦 Enviar (frete) ('+pend(G.enviar)+')'],['retirar','🏪 Retirar na loja ('+G.retirar.prontos.length+')'],['loja','🏬 Loja própria ('+G.loja.prontos.length+')'],['entregar','🛵 Entregar ('+nEnt+')']].map(([k,l])=>html`<button key=${k} className=${aba===k?'on':''} style=${{fontWeight:700}} onClick=${()=>{ir(k);setSub('prontos')}}>${l}</button>`)}</div>
+  ${aba==='checkout'?html`<${ExpCheckout} ...${ctx}/>`:aba==='conferir'?html`<div>
    <div className="card pad" style=${{marginBottom:10,display:'grid',gap:8}}><div className="sm mut">Pedidos que a produção imprimiu e avisou. Busque na produção, confira (pedido, metros, arquivos) e marque os que estão corretos: eles vão para a aba do destino (frete, Mercado Livre, retirada, entrega ou loja própria). Se algo estiver errado, abra o pedido.</div>
     ${confL.length>0&&html`<div className="row" style=${{gap:8,flexWrap:'wrap',alignItems:'flex-end'}}><label className="row sm" style=${{gap:6}}><input type="checkbox" checked=${selC.length>0&&selC.length===confL.length} onChange=${e=>setSelC(e.target.checked?confL.map(p=>p.id):[])}/>Selecionar todos (${confL.length})</label>
      <div style=${{minWidth:220}}><${QuemFez} ctx=${ctx} l="Quem conferiu" v=${quemC} set=${setQuemC}/></div>
@@ -6836,11 +6836,11 @@ function uniLoja(p,erp){const its=(p.itens||[]).map(i=>{const pd=i.dtf&&i.solici
   servico:p.entregaInfo?.servico?p.entregaInfo.servico+(p.entregaInfo.empresa?' ('+p.entregaInfo.empresa+')':''):'',endereco:ljEnd(p.entregaInfo?.endereco||{}),codigoRetirada:p.codigoRetirada||'',tipo:d&&c?'combo':d?'dtf':'camiseta',pers:!!p.personalizado,
   itens:its,st,pago:!!p.pago||p.pagamento?.forma==='na_loja',naoPago:!p.pago,data:p.pagoEm||p.criadoEm,obs:p.obs||'',fimEm:p.retiradoEm||p.enviadoEm||p.entregueEm||'',rastreio:p.rastreio||p.etiqueta?.rastreio||'',raw:p,apont:p.apontamentos||[]}}
 const ehDtfItem=i=>!!(i.tipoDtf||/^dtf/.test(i.setor||'')||['metro_linear','metro_quadrado','centimetro'].includes(i.unidade));
-function uniErp(p){const its=(p.itens||[]).map(i=>{const dtf=ehDtfItem(i);return{nome:i.descricao||i.nomeProduto||'',variacao:[i.obs,dtf?num(i.qtd)+(i.unidade==='centimetro'?' cm':' m'):''].filter(Boolean).join(' · '),sku:'',qtd:dtf?1:i.qtd,metros:dtf?(i.unidade==='centimetro'?i.qtd/100:i.qtd):0,dtf,foto:'',arquivos:[],pers:null}});
+function uniErp(p){const its=(p.itens||[]).map(i=>{const dtf=ehDtfItem(i);return{sku:i.sku||'',nome:i.descricao||i.nomeProduto||'',variacao:[i.obs,dtf?num(i.qtd)+(i.unidade==='centimetro'?' cm':' m'):''].filter(Boolean).join(' · '),qtd:dtf?1:i.qtd,metros:dtf?(i.unidade==='centimetro'?i.qtd/100:i.qtd):0,dtf,foto:'',arquivos:[],pers:null}});
  const di=its.find(i=>i.dtf);if(di)di.arquivos=(p.arquivos||[]).filter(a=>a&&a.path);
  const d=its.some(i=>i.dtf),c=its.some(i=>!i.dtf);const sp=p.statusProd||'aguardando';
  const st=sp==='entregue'?'fim':['aguardando','em_producao'].includes(sp)?'produzir':p.emRota?'rota':p.embaladoEm?'pronto':'separar';
- const ent=p.entrega==='entrega_local'?'local':p.entrega==='correios'?'envio':'retirada';const D=p.destinatario||{};
+ const ent=p.entrega==='entrega_local'?'local':['correios','transportadora','mercado_livre'].includes(p.entrega)?'envio':'retirada';const D=p.destinatario||{};
  return{src:'erp',id:p.id,numero:p.numero,cod:'RPP'+p.numero,cliente:p.clienteNome||'',whats:p.clienteWhats||'',doc:D.documento||'',entrega:ent,servico:p.freteServico||'',endereco:p.endereco||(D.endereco?[D.endereco,D.numero,D.bairro,(D.cidade||'')+(D.uf?'/'+D.uf:'')].filter(Boolean).join(', '):''),codigoRetirada:'',
   tipo:d&&c?'combo':d?'dtf':'camiseta',pers:false,itens:its,st,pago:p.statusFin==='pago'||!!p.autorizado,naoPago:p.statusFin!=='pago',data:p.criadoEm,obs:p.obsCliente||'',fimEm:p.entregueEm||'',rastreio:p.etiqueta?.rastreio||p.rastreio||'',raw:p,apont:p.apontamentos||[]}}
 const uniArtes=e=>e.itens.flatMap(i=>[...(i.pers?.artes||[]).map(a=>a.path),...(i.arquivos||[]).filter(a=>!a.partes).map(a=>a.path)]);
@@ -6974,6 +6974,115 @@ function ljListaHtml(es,urls,ctx){const e=escH;const hoje=new Date().toLocaleStr
  <h3>Pedidos</h3><table><tr><th>Pedido</th><th>Cliente</th><th>Entrega</th><th>Itens</th></tr>${es.map(x=>`<tr><td><b>${x.src==='loja'?'Site ':''}#${x.numero}</b></td><td>${e(x.cliente)}</td><td>${e(entTx[x.entrega])}</td><td>${x.itens.map(i=>i.dtf?e(i.nome+(i.metros?' '+num(i.metros)+' m':'')):i.qtd+'× '+e(i.sku||i.nome)).join(' · ')}</td></tr>`).join('')}</table></div>`:''}
  ${es.map(bloco).join('')}</body></html>`}
 async function imprimirSeparacao(es,ctx){const urls=await ljUrls(es.flatMap(uniArtes));imprimirHtml(ljListaHtml(es,urls,ctx),'Separação '+(es.length===1?'#'+es[0].numero:diaSP()))}
+
+/* ================= Checkout da expedição: bipa o pedido, bipa cada SKU, e só então libera a etiqueta (envio) ou o comprovante (retirada) =================
+   SKU errado → bipe de erro alto + tela vermelha e a etiqueta fica BLOQUEADA até bipar o SKU certo. */
+function ljBipErro(){try{ljAudio=ljAudio||new (window.AudioContext||window.webkitAudioContext)();const t0=ljAudio.currentTime;for(let k=0;k<3;k++){const o=ljAudio.createOscillator(),g=ljAudio.createGain();o.type='square';o.frequency.value=k%2?180:140;g.gain.value=.25;o.connect(g);g.connect(ljAudio.destination);o.start(t0+k*.22);o.stop(t0+k*.22+.18)}}catch(e){}try{navigator.vibrate&&navigator.vibrate([200,80,200,80,200])}catch(e){}}
+function ljBipFim(){try{ljAudio=ljAudio||new (window.AudioContext||window.webkitAudioContext)();const t0=ljAudio.currentTime;[880,1175,1568].forEach((f,k)=>{const o=ljAudio.createOscillator(),g=ljAudio.createGain();o.frequency.value=f;g.gain.value=.12;o.connect(g);g.connect(ljAudio.destination);o.start(t0+k*.1);o.stop(t0+k*.1+.09)})}catch(e){}}
+const ckSku=s=>String(s||'').trim().toUpperCase().replace(/\s+/g,' ');
+const ckEhPedido=c=>/^RPLOJA:/i.test(c)||/^RP[LP]\d+$/i.test(c)||/^#\d{1,7}$/.test(c);
+function ckAchar(cod,lojaPed,pedidos){const c=String(cod||'').trim();const U=c.toUpperCase();let m;const erp=pedidos||[];
+ const lj=p=>p&&!['cancelado','expirado'].includes(p.status)?uniLoja(p,erp):null;
+ if((m=/^RPLOJA:([\w-]+)/i.exec(c)))return lj(lojaPed.find(p=>p.id===m[1]));
+ if((m=/^RPL(\d+)$/.exec(U)))return lj(lojaPed.find(p=>String(p.numero)===m[1]));
+ if((m=/^RPP(\d+)$/.exec(U))||(m=/^#?(\d{1,7})$/.exec(U))){const p=erp.find(x=>String(x.numero)===m[1]&&!x.cancelado);
+  if(p){const dono=lojaPed.find(l=>(l.itens||[]).some(i=>i.solicitacao&&i.solicitacao.id===p.solicitacaoId));return dono?lj(dono):uniErp(p)}
+  return null}
+ return null}
+function ckComprovanteHtml(e,info,cfg){const x=escH;const E=cfg?.empresa||{};const ag=new Date(info.em);
+ const itens=e.itens.map(i=>`<tr><td>${i.dtf?'DTF':i.qtd+'×'}</td><td>${x(i.nome)}${i.variacao?' · '+x(i.variacao):''}${i.sku?'<br><small>'+x(i.sku)+'</small>':''}</td><td class="r">${i.dtf&&i.metros?x(num(i.metros))+' m':''}</td></tr>`).join('');
+ const via=t=>`<div class="via"><div class="emp"><b>${x(E.nome||'RIBER PRINT')}</b>${E.cnpj?'<br>CNPJ '+x(E.cnpj):''}${E.endereco?'<br>'+x(E.endereco):''}${E.whatsapp?'<br>'+x(fone(E.whatsapp)):''}</div>
+  <h2>COMPROVANTE DE ${info.tipo==='entrega'?'ENTREGA':'RETIRADA'}</h2><div class="c">${t}</div>
+  <div class="bc">${code128Svg(e.cod,40,1.3)}<div>${x(e.cod)}</div></div>
+  <p><b>Pedido ${e.src==='loja'?'do site ':''}#${e.numero}</b><br>Cliente: <b>${x(e.cliente)}</b>${e.doc?'<br>CPF/CNPJ: '+x(docFmt?docFmt(e.doc):e.doc):''}${e.whats?'<br>Tel.: '+x(fone(e.whats)):''}</p>
+  <table>${itens}</table><p>Volumes conferidos: <b>${sum(e.itens.filter(i=>!i.dtf),i=>i.qtd)} peça(s)${e.itens.some(i=>i.dtf)?' + DTF':''}</b><br>Pagamento: <b>${e.naoPago?'PENDENTE'+(info.saldo?' (falta '+x(moeda(info.saldo))+')':''):'PAGO'}</b></p>
+  <p>Data/hora: <b>${ag.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</b><br>Entregue por: <b>${x(info.por||'—')}</b><br>Recebido por: <b>${x(info.recebedor||e.cliente)}</b>${info.docRec?' · doc. '+x(info.docRec):''}${info.codigo?'<br>Código de retirada conferido: <b>'+x(info.codigo)+'</b>':''}</p>
+  <p class="dec">Declaro que recebi o(s) produto(s) acima conferido(s) e em perfeito estado.</p><div class="ass">Assinatura de quem recebeu</div></div>`;
+ return`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Comprovante #${e.numero}</title><style>@page{size:80mm auto;margin:3mm}body{font-family:Arial,Helvetica,sans-serif;font-size:10pt;color:#000;width:74mm;margin:0}
+ .via{padding-bottom:6mm;margin-bottom:6mm;border-bottom:1.5px dashed #000}.via:last-child{border:0}.emp{text-align:center;font-size:9pt}h2{font-size:12pt;text-align:center;margin:6px 0 0}.c{text-align:center;font-size:8pt;margin-bottom:4px}.bc{text-align:center;font:8pt monospace}.bc svg{width:100%;height:40px}
+ table{width:100%;border-collapse:collapse;font-size:9pt}td{border-bottom:1px dotted #999;padding:2px 0;vertical-align:top}.r{text-align:right;white-space:nowrap}p{margin:6px 0}.dec{font-size:8.5pt}.ass{border-top:1px solid #000;margin-top:14mm;text-align:center;font-size:8.5pt;padding-top:2px}</style><body>
+ ${via('Via da empresa')}${via('Via do cliente')}</body></html>`}
+
+function ExpCheckout(ctx){const {db,pedidos=[],cfg,me,pode,produtos,toast,meuNome,abrir}=ctx;const lped=useCol(db,'lojaPedidos');const lojaPed=lped.rows||[];
+ const [cod,setCod]=useState('');const [atual,setAtual]=useState(null);const [lidos,setLidos]=useState({});const [manual,setManual]=useState({});const [flash,setFlash]=useState(null);const [cam,setCam]=useState(false);
+ const [rec,setRec]=useState({nome:'',doc:'',codigo:''});const [s,setS]=useState(false);const [feitos,setFeitos]=useState([]);const [ljEt,setLjEt]=useState(null);
+ const [auto,setAuto]=useState(()=>{try{return localStorage.getItem('rp_ck_auto')!=='0'}catch(e){return true}});
+ const inp=useRef(null);const foca=()=>{setTimeout(()=>inp.current&&inp.current.focus(),30)};useEffect(()=>{foca()},[]);
+ /* pedido sempre atualizado com o banco */
+ const e=useMemo(()=>atual&&ckAchar(atual.src==='loja'?'RPLOJA:'+atual.id:'RPP'+atual.numero,lojaPed,pedidos),[atual,lojaPed,pedidos]);
+ const meta=e?e.itens.map((i,k)=>({k,i,sku:ckSku(i.sku),pede:i.dtf?1:Math.max(1,Math.round(Number(i.qtd)||1))})):[];
+ const feitoItem=m=>m.sku?(lidos[m.k]||0)>=m.pede:!!manual[m.k];
+ const falta=meta.filter(m=>!feitoItem(m));const tudo=e&&!falta.length;const nPecas=sum(meta,m=>m.pede);const nLidas=sum(meta,m=>m.sku?Math.min(lidos[m.k]||0,m.pede):manual[m.k]?m.pede:0);
+ const avisa=(ok,t)=>{setFlash({ok,t,em:Date.now()});if(ok==='erro')ljBipErro();else if(ok==='fim')ljBipFim();else ljBip(true)};
+ const carregar=c=>{const x=ckAchar(c,lojaPed,pedidos);if(!x){avisa('erro','Pedido não encontrado: '+c);return}
+  if(x.st==='fim'){avisa('erro','#'+x.numero+' já foi finalizado'+(x.fimEm?' em '+dhBR(x.fimEm):''));return}
+  setAtual({src:x.src,id:x.id,numero:x.numero});setLidos({});setManual({});setRec({nome:'',doc:'',codigo:''});avisa(true,'Pedido '+(x.src==='loja'?'do site ':'')+'#'+x.numero+' · '+x.cliente+' — agora bipe os SKUs')};
+ const etiquetaUrl=async(raw,src)=>{const et=raw.etiqueta;if(!et)return null;if(et.url)return et.url;if(et.id){const r=await meAcao({acao:'imprimir',id:et.id});if(r.url){await db.doc((src==='loja'?'lojaPedidos/':'pedidos/')+raw.id).update({etiqueta:{...et,url:r.url}});return r.url}}return null};
+ /* fechou a conferência de um pedido de envio: marca embalado e imprime a etiqueta já comprada (ou abre a compra) */
+ const fecharEnvio=async(x,janela)=>{const p=x.raw;const ag=new Date().toISOString();setS(true);
+  try{if(x.src==='loja'){if(p.status==='confirmado')await db.doc('lojaPedidos/'+p.id).update({status:'separado',separadoEm:ag,separadoPor:meuNome||'',apontamentos:[...(p.apontamentos||[]),{em:ag,por:meuNome||'',acao:'Checkout: SKUs conferidos e embalado'}],historico:[...(p.historico||[]),{em:ag,tipo:'separado',obs:'Checkout: todos os SKUs bipados',por:meuNome||''}]})}
+   else if(!p.embaladoEm)await db.doc('pedidos/'+p.id).update({embaladoEm:ag,embaladoPor:me,embaladoPorNome:meuNome||null,historico:[...(p.historico||[]),{em:ag,por:me,tipo:'entrega',obs:'Checkout: itens conferidos e embalado'+(meuNome?' por '+meuNome:'')}]});
+   if(x.entrega!=='envio'||x.raw.entrega==='mercado_livre'){if(janela)janela.close();avisa('fim','#'+x.numero+' conferido e embalado'+(x.raw.entrega==='mercado_livre'?' · etiqueta do Mercado Livre':''));return}
+   const url=auto?await etiquetaUrl(p,x.src):null;
+   if(url){if(janela)janela.location.href=url;else window.open(url,'_blank','noopener');avisa('fim','#'+x.numero+' conferido · etiqueta aberta para imprimir')}
+   else{if(janela)janela.close();avisa('fim','#'+x.numero+' conferido · falta comprar a etiqueta');if(x.src==='loja')setLjEt(p.id);else abrir&&abrir('etiqueta',p.id)}
+   setFeitos(f=>[{n:x.numero,src:x.src,cli:x.cliente,t:url?'etiqueta impressa':'conferido',em:ag},...f].slice(0,30))}
+  catch(err){if(janela)janela.close();avisa('erro',err.message||String(err))}setS(false)};
+ const bipar=raw=>{const c=String(raw||'').trim();if(!c)return;setCod('');
+  if(!e||ckEhPedido(c)||(!meta.some(m=>m.sku)&&/^\d{1,7}$/.test(c))){if(e&&ckEhPedido(c)&&ckAchar(c,lojaPed,pedidos)?.id===e.id){avisa(true,'Este é o pedido aberto — bipe os SKUs');return}
+   if(e&&!tudo&&!confirm('O pedido #'+e.numero+' ainda não foi todo conferido. Trocar de pedido?')){foca();return}carregar(c);return}
+  const S=ckSku(c);const doSku=meta.filter(m=>m.sku&&(m.sku===S||skuN(m.sku)===skuN(S)));
+  if(!doSku.length){avisa('erro','SKU ERRADO: '+c+' não é deste pedido. Etiqueta bloqueada até bipar o SKU certo.');return}
+  const alvo=doSku.find(m=>(lidos[m.k]||0)<m.pede);if(!alvo){avisa('erro','SKU '+c+' a mais: este pedido pede só '+sum(doSku,m=>m.pede)+'. Tire a peça extra.');return}
+  const nl={...lidos,[alvo.k]:(lidos[alvo.k]||0)+1};setLidos(nl);
+  const restam=meta.filter(m=>m.sku?(nl[m.k]||0)<m.pede:!manual[m.k]);
+  if(restam.length){avisa(true,'✓ '+alvo.i.nome+' '+(alvo.i.variacao||'')+' ('+nl[alvo.k]+'/'+alvo.pede+')'+(restam.every(m=>!m.sku)?' · falta conferir o DTF/itens sem SKU':''));return}
+  if(e.entrega==='retirada'){avisa('fim','Tudo conferido — confirme a retirada');return}
+  const janela=auto&&e.entrega==='envio'&&e.raw.etiqueta&&(e.raw.etiqueta.url||e.raw.etiqueta.id)?window.open('about:blank','_blank'):null;fecharEnvio(e,janela)};
+ const marcarManual=m=>{const nm={...manual,[m.k]:!manual[m.k]};setManual(nm);const restam=meta.filter(x=>x.sku?(lidos[x.k]||0)<x.pede:!nm[x.k]);foca();
+  if(!restam.length&&nm[m.k]){if(e.entrega==='retirada')avisa('fim','Tudo conferido — confirme a retirada');else{const janela=auto&&e.entrega==='envio'&&e.raw.etiqueta&&(e.raw.etiqueta.url||e.raw.etiqueta.id)?window.open('about:blank','_blank'):null;fecharEnvio(e,janela)}}};
+ const etEnt=cfg&&cfg.etapas&&(cfg.etapas.find(x=>x.id==='entregue')||cfg.etapas.find(x=>x.status==='entregue'&&!x.cancela));
+ const confirmarRetirada=async()=>{if(!tudo)return avisa('erro','Ainda faltam itens para conferir');const p=e.raw;const saldo=e.src==='erp'?Number(p.saldo||0):0;
+  if(e.src==='loja'&&p.codigoRetirada&&rec.codigo.trim()!==String(p.codigoRetirada)&&!confirm('O código de retirada do cliente não confere. Entregar mesmo assim?'))return;
+  if((e.naoPago||saldo>0.009)&&!confirm('Este pedido NÃO está pago'+(saldo>0.009?' (falta '+moeda(saldo)+')':'')+'. Entregar mesmo assim?'))return;
+  const ag=new Date().toISOString();const info={em:ag,por:meuNome||'',recebedor:rec.nome.trim()||e.cliente,docRec:rec.doc.trim(),codigo:e.src==='loja'&&rec.codigo.trim()===String(p.codigoRetirada)?p.codigoRetirada:'',tipo:'retirada',saldo};setS(true);
+  try{if(e.src==='loja')await db.doc('lojaPedidos/'+p.id).update({status:'retirado',retiradoEm:ag,retiradoPor:meuNome||'',recebedor:info.recebedor,recebedorDoc:info.docRec||null,apontamentos:[...(p.apontamentos||[]),{em:ag,por:meuNome||'',acao:'Checkout: cliente retirou · recebido por '+info.recebedor}],historico:[...(p.historico||[]),{em:ag,tipo:'retirado',obs:'Retirado no checkout · recebido por '+info.recebedor+(info.codigo?' (código conferido)':''),por:meuNome||''}]});
+   else{if(!etEnt)throw new Error('Crie a etapa "Entregue" no Kanban');await moverPedido({db,p:{...p,entregaInfo:{por:me,porNome:meuNome||'',em:ag,recebedor:info.recebedor},historico:[...(p.historico||[]),{em:ag,por:me,tipo:'entrega',obs:'Retirado no checkout · recebido por '+info.recebedor+(info.docRec?' (doc. '+info.docRec+')':'')}]},etapa:etEnt,me,pode,produtos,toast,abrir:null})}
+   imprimirHtml(ckComprovanteHtml(e,info,cfg),'Comprovante '+e.numero);avisa('fim','#'+e.numero+' retirado · comprovante impresso');
+   setFeitos(f=>[{n:e.numero,src:e.src,cli:e.cliente,t:'retirado · comprovante',em:ag,info,e},...f].slice(0,30));setAtual(null);foca()}
+  catch(err){avisa('erro',err.message||String(err))}setS(false)};
+ const reimprimir=f=>f.e&&imprimirHtml(ckComprovanteHtml(f.e,f.info,cfg),'Comprovante '+f.n);
+ const ultimo=flash&&Date.now()-flash.em<6000?flash:flash;const cor=!ultimo?'var(--line)':ultimo.ok==='erro'?'#dc2626':ultimo.ok==='fim'?'#16a34a':'#2563eb';
+ const ljPed=ljEt&&lojaPed.find(p=>p.id===ljEt);
+ return html`<div style=${{display:'grid',gap:12}}>
+  <div className="card pad" style=${{border:'3px solid '+cor,background:ultimo&&ultimo.ok==='erro'?'#fee2e2':'',transition:'background .2s'}}>
+   <div className="row" style=${{gap:8,flexWrap:'wrap'}}><input ref=${inp} className="in" style=${{flex:'1 1 280px',fontSize:22,fontWeight:700}} placeholder=${e?'Bipe o SKU de cada peça…':'Bipe o código do pedido (lista de separação)…'} value=${cod} onInput=${x=>setCod(x.target.value)} onKeyDown=${x=>{if(x.key==='Enter'){x.preventDefault();bipar(cod)}}} onBlur=${()=>{if(!s&&!ljEt)setTimeout(()=>{if(document.activeElement===document.body)foca()},400)}}/>
+    <button className="btn" onClick=${()=>bipar(cod)}>OK</button><button className="btn" onClick=${()=>setCam(!cam)}>${cam?'Fechar câmera':'📷 Câmera'}</button>
+    <label className="row sm" style=${{gap:6}} title="Quando todos os SKUs de um pedido de envio forem bipados, abre a etiqueta do Melhor Envio para imprimir"><input type="checkbox" checked=${auto} onChange=${x=>{setAuto(x.target.checked);try{localStorage.setItem('rp_ck_auto',x.target.checked?'1':'0')}catch(err){}}}/>Imprimir etiqueta automaticamente</label></div>
+   ${cam&&html`<div style=${{marginTop:10,maxWidth:420}}><${LjCamera} onCodigo=${c=>bipar(c)}/></div>`}
+   ${ultimo&&html`<div style=${{marginTop:10,fontSize:ultimo.ok==='erro'?22:17,fontWeight:800,color:cor}}>${ultimo.ok==='erro'?'⛔ ':ultimo.ok==='fim'?'✅ ':''}${ultimo.t}</div>`}</div>
+  ${!e?html`<div className="card pad mut">1) Bipe o código de barras do pedido (na lista de separação). 2) Bipe o SKU de cada peça — se bipar errado, o sistema apita e trava. 3) Com tudo certo: <b>envio</b> → a etiqueta abre para imprimir; <b>retirada</b> → confirme quem recebeu e sai o comprovante.</div>`
+  :html`<div className="card pad">
+   <div className="row between" style=${{flexWrap:'wrap',gap:8,alignItems:'flex-start'}}><div><div style=${{fontSize:24,fontWeight:900}}>${e.src==='loja'?'🛒 Site ':''}#${e.numero} · ${e.cliente}</div><div>${UNI_ENT[e.entrega]||e.entrega}${e.servico?' · '+e.servico:''}${e.raw.entrega==='mercado_livre'?' · Mercado Livre':''}</div>
+     ${e.naoPago||Number(e.raw.saldo||0)>0.009?html`<span className="badge b-red" style=${{fontSize:14}}>NÃO PAGO${Number(e.raw.saldo||0)>0.009?' · falta '+moeda(e.raw.saldo):''}</span>`:html`<span className="badge b-ok">Pago</span>`}
+     ${e.entrega==='envio'&&html` <span className=${'badge '+(e.raw.etiqueta&&(e.raw.etiqueta.url||e.raw.etiqueta.id)?'b-ok':'b-warn')}>${e.raw.etiqueta&&(e.raw.etiqueta.url||e.raw.etiqueta.id)?'Etiqueta comprada':'Etiqueta ainda não comprada'}</span>`}</div>
+    <div style=${{textAlign:'right'}}><div style=${{fontSize:30,fontWeight:900,color:tudo?'var(--ok)':'inherit'}}>${nLidas}/${nPecas}</div><div className="sm mut">${tudo?'tudo conferido':'faltam '+(nPecas-nLidas)}</div></div></div>
+   <div style=${{display:'grid',gap:8,marginTop:10}}>${meta.map(m=>{const ok=feitoItem(m);const n=m.sku?Math.min(lidos[m.k]||0,m.pede):ok?m.pede:0;return html`<div key=${m.k} className="row" style=${{gap:12,padding:10,borderRadius:12,border:'2px solid '+(ok?'var(--ok)':'var(--line)'),background:ok?'color-mix(in oklab,var(--ok) 10%,transparent)':''}}>
+     ${m.i.foto?html`<img src=${m.i.foto} style=${{width:56,height:68,objectFit:'cover',borderRadius:8}}/>`:html`<div style=${{width:56,height:68,display:'grid',placeItems:'center',fontSize:26}}>${m.i.dtf?'🖨️':'📦'}</div>`}
+     <div className="grow"><div style=${{fontWeight:800,fontSize:16}}>${m.i.nome}${m.i.dtf&&m.i.metros?' · '+num(m.i.metros)+' m':''}</div><div>${[m.i.cor,m.i.tamanho&&'Tam. '+m.i.tamanho].filter(Boolean).join(' · ')||m.i.variacao}</div>${m.sku?html`<code style=${{fontSize:15}}>${m.i.sku}</code>`:html`<span className="sm mut">sem SKU — confira e clique</span>`}</div>
+     <div style=${{fontSize:22,fontWeight:900,minWidth:64,textAlign:'center'}}>${n}/${m.pede}</div>
+     ${!m.sku&&html`<button className=${'btn'+(ok?' p':'')} onClick=${()=>marcarManual(m)}>${ok?'✓ Conferido':'Conferir'}</button>`}</div>`})}</div>
+   <div className="row between" style=${{marginTop:12,flexWrap:'wrap',gap:8}}>
+    <button className="btn sm" onClick=${()=>{setLidos({});setManual({});foca()}}>Recomeçar conferência</button>
+    ${e.entrega==='retirada'?html`<div className="row" style=${{gap:8,flexWrap:'wrap'}}>
+      <input className="in" style=${{width:200}} placeholder=${'Quem recebeu ('+String(e.cliente).split(' ')[0]+')'} value=${rec.nome} onInput=${x=>setRec({...rec,nome:x.target.value})}/>
+      <input className="in" style=${{width:150}} placeholder="Documento (opcional)" value=${rec.doc} onInput=${x=>setRec({...rec,doc:x.target.value})}/>
+      ${e.src==='loja'&&e.codigoRetirada&&html`<input className="in" style=${{width:150}} inputMode="numeric" placeholder="Código do cliente" value=${rec.codigo} onInput=${x=>setRec({...rec,codigo:x.target.value})}/>`}
+      <button className="btn p" disabled=${!tudo||s} title=${tudo?'':'Bipe todos os SKUs primeiro'} onClick=${confirmarRetirada}>${tudo?'🤝 Confirmar retirada e imprimir comprovante':'🔒 Bipe todos os itens'}</button></div>`
+    :e.entrega==='envio'&&e.raw.entrega!=='mercado_livre'?html`<button className="btn p" disabled=${!tudo||s} title=${tudo?'':'Etiqueta bloqueada: bipe todos os SKUs certos'} onClick=${()=>fecharEnvio(e,e.raw.etiqueta&&(e.raw.etiqueta.url||e.raw.etiqueta.id)?window.open('about:blank','_blank'):null)}>${tudo?'🏷️ Imprimir etiqueta de envio':'🔒 Etiqueta bloqueada — bipe todos os SKUs'}</button>`
+    :html`<button className="btn p" disabled=${!tudo||s} onClick=${()=>fecharEnvio(e,null)}>${tudo?'✅ Marcar embalado':'🔒 Bipe todos os itens'}</button>`}</div></div>`}
+  ${feitos.length>0&&html`<div className="card pad"><b>Conferidos agora</b>${feitos.map((f,k)=>html`<div key=${k} className="row between sm" style=${{padding:'4px 0',borderBottom:'1px solid var(--line)'}}><span>${dhBR(f.em)} · ${f.src==='loja'?'Site ':''}#${f.n} · ${f.cli} · ${f.t}</span>${f.e&&html`<button className="btn sm" onClick=${()=>reimprimir(f)}>Reimprimir comprovante</button>`}</div>`)}</div>`}
+  ${ljPed&&html`<${LjEtiqueta} p=${ljPed} cfg=${cfg} meuNome=${meuNome} db=${db} toast=${toast} onClose=${()=>{setLjEt(null);foca()}}/>`}</div>`}
 
 /* ---------- produtos ---------- */
 function LjProdutos({produtos,ok,setForm,pode,db,toast}){const [q,setQ]=useState('');const [cat,setCat]=useState('');const cats=[...new Set(produtos.map(p=>p.categoria).filter(Boolean))].sort();
