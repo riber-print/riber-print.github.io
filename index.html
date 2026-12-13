@@ -190,27 +190,34 @@ const canais={};
 function canal(chave,filtro,fn){
  let c=canais[chave];
  if(!c){c=canais[chave]={ouv:new Set(),rec:new Set(),ch:null};
-  const abrir=()=>{c.ch=sb.channel('rp:'+chave+':'+Math.random().toString(36).slice(2,7)).on('postgres_changes',{event:'*',schema:'public',table:'rp_docs',filter:filtro},pl=>{for(const f of c.ouv)f(pl)})
-   .subscribe(st=>{if(st==='SUBSCRIBED')for(const f of c.rec)f();if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'){setTimeout(()=>{try{sb.removeChannel(c.ch)}catch(e){}if(c.ouv.size)abrir()},3000)}})};
+  const abrir=()=>{const ch=sb.channel('rp:'+chave+':'+Math.random().toString(36).slice(2,7));c.ch=ch;ch.on('postgres_changes',{event:'*',schema:'public',table:'rp_docs',filter:filtro},pl=>{for(const f of c.ouv)f(pl)})
+   .subscribe(st=>{if(c.ch!==ch)return;if(st==='SUBSCRIBED')for(const f of c.rec)f();if((st==='CHANNEL_ERROR'||st==='TIMED_OUT'||st==='CLOSED')&&!c.fechando&&canais[chave]===c){setTimeout(()=>{if(c.ch!==ch||c.fechando)return;try{sb.removeChannel(ch)}catch(e){}if(c.ouv.size)abrir()},3000)}})};
   abrir();c.reabrir=abrir}
  c.ouv.add(fn.ev);c.rec.add(fn.rec);if(c.ch&&c.ch.state==='joined')setTimeout(fn.rec,0);
- return()=>{c.ouv.delete(fn.ev);c.rec.delete(fn.rec);if(!c.ouv.size){try{sb.removeChannel(c.ch)}catch(e){}delete canais[chave]}}}
+ return()=>{c.ouv.delete(fn.ev);c.rec.delete(fn.rec);if(!c.ouv.size){c.fechando=true;try{sb.removeChannel(c.ch)}catch(e){}delete canais[chave]}}}
 /* ao voltar para o app (celular bloqueado, troca de app, sinal que caiu): reabre canais mortos e recarrega os dados */
-const reativarCanais=()=>{for(const c of Object.values(canais)){const st=c.ch&&c.ch.state;if(c.ouv.size&&c.reabrir&&st!=='joined'&&st!=='joining'){try{sb.removeChannel(c.ch)}catch(e){}c.reabrir()}for(const f of c.rec)f()}};
+const reativarCanais=()=>{for(const c of Object.values(canais)){const st=c.ch&&c.ch.state;if(c.ouv.size&&c.reabrir&&st!=='joined'&&st!=='joining'){const v=c.ch;c.ch=null;try{sb.removeChannel(v)}catch(e){}c.reabrir()}for(const f of c.rec)f()}};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)reativarCanais()});
+/* vigia: a cada 20 s reabre qualquer canal que caiu sem avisar (ele recarrega os dados ao voltar) */
+setInterval(()=>{if(document.hidden)return;for(const c of Object.values(canais)){const st=c.ch&&c.ch.state;if(c.ouv.size&&c.reabrir&&st!=='joined'&&st!=='joining'){const v=c.ch;c.ch=null;try{sb.removeChannel(v)}catch(e){}c.reabrir()}}},20000);
 window.addEventListener('online',reativarCanais);window.addEventListener('pageshow',e=>{if(e.persisted)reativarCanais()});
 
+/* ---- atualização imediata na tela: toda gravação aparece na hora para quem está ouvindo, sem esperar a volta do servidor ---- */
+const locais={};const ouvirLocal=(k,fn)=>{(locais[k]=locais[k]||new Set()).add(fn);return()=>locais[k]&&locais[k].delete(fn)};
+const avisarLocal=(path,mud)=>{for(const k of ['c:'+colOf(path),'d:'+path])for(const fn of locais[k]||[])try{fn(path,mud)}catch(e){}};
+const desfazerLocal=path=>{for(const k of ['c:'+colOf(path),'d:'+path])for(const fn of locais[k]||[])try{fn(path,{recarregar:true})}catch(e){}};
 /* ---- documentos ---- */
 function docRef(path){return{id:idOf(path),path,
  async get(){await logado();const {data,error}=await sb.from('rp_docs').select('data').eq('path',path).maybeSingle();if(error)throw err(error);return snap(path,data?data.data:null)},
- async set(d){await logado();const {error}=await sb.from('rp_docs').upsert({path,col:colOf(path),data:clone(d)},{onConflict:'path'});if(error)throw err(error)},
- async update(d){await logado();const {error}=await sb.rpc('rp_update',{p_path:path,p_patch:clone(d)});if(error)throw err(error)},
- async delete(){await logado();const {error}=await sb.from('rp_docs').delete().eq('path',path);if(error)throw err(error)},
+ async set(d){await logado();const v=clone(d);avisarLocal(path,{full:v});const {error}=await sb.from('rp_docs').upsert({path,col:colOf(path),data:v},{onConflict:'path'});if(error){desfazerLocal(path);throw err(error)}},
+ async update(d){await logado();const v=clone(d);avisarLocal(path,{patch:v});const {error}=await sb.rpc('rp_update',{p_path:path,p_patch:v});if(error){desfazerLocal(path);throw err(error)}},
+ async delete(){await logado();avisarLocal(path,{del:true});const {error}=await sb.from('rp_docs').delete().eq('path',path);if(error){desfazerLocal(path);throw err(error)}},
  async acquire(o){await logado();const {data,error}=await sb.rpc('rp_acquire',{p_path:path,p_holder:String(o&&o.holder||'x'),p_ttl:Number(o&&o.ttlMs||5000)});if(error)throw err(error);return{acquired:!!data}},
  onSnapshot(next,onErr){let vivo=true,un=null;
-  const carregar=async()=>{try{const s=await this.get();if(vivo)next(s)}catch(e){onErr&&onErr(err(e))}};
-  logado().then(()=>{if(!vivo)return;un=canal('d:'+path,'path=eq.'+path,{ev:pl=>{if(!vivo)return;next(snap(path,pl.eventType==='DELETE'?null:pl.new.data))},rec:carregar});carregar()});
-  return()=>{vivo=false;un&&un()}}}}
+  let atual;const carregar=async()=>{try{const s=await this.get();atual=s.exists?s.data():null;if(vivo)next(s)}catch(e){onErr&&onErr(err(e))}};
+  const unL=ouvirLocal('d:'+path,(p,m)=>{if(!vivo)return;if(m.recarregar)return carregar();atual=m.del?null:m.full?m.full:atual?{...atual,...m.patch}:atual;if(m.patch&&atual==null)return;next(snap(path,atual))});
+  logado().then(()=>{if(!vivo)return;un=canal('d:'+path,'path=eq.'+path,{ev:pl=>{if(!vivo)return;atual=pl.eventType==='DELETE'?null:pl.new.data;next(snap(path,atual))},rec:carregar});carregar()});
+  return()=>{vivo=false;unL();un&&un()}}}}
 
 /* ---- consultas ---- */
 function consulta(col,ord,lim,wh){
@@ -222,11 +229,15 @@ function consulta(col,ord,lim,wh){
    const emitir=()=>{let a=[...m.entries()].map(([p,d])=>({p,d}));if(ord){const [f,dir]=ord;a.sort((x,y)=>{const u=x.d[f]??'',w=y.d[f]??'';return(u<w?-1:u>w?1:0)*(dir==='desc'?-1:1)})}if(lim)a=a.slice(0,lim);
     const docs=a.map(x=>snap(x.p,x.d));next({docs,size:docs.length,empty:!docs.length,metadata:{fromCache:false},docChanges:()=>[]})};
    let seq=0;const carregar=async()=>{const s=++seq;try{const rows=await buscar();if(!vivo||s!==seq)return;m.clear();for(const r of rows)m.set(r.path,r.data);emitir()}catch(e){onErr&&onErr(err(e))}};
-   let t=null;const agenda=()=>{clearTimeout(t);t=setTimeout(emitir,60)};
+   let t=null;const agenda=(ms)=>{clearTimeout(t);t=setTimeout(emitir,ms==null?60:ms)};
+   const unL=ouvirLocal('c:'+col,(p,mud)=>{if(!vivo)return;if(mud.recarregar)return carregar();
+    if(mud.del){if(m.delete(p))agenda(0);return}
+    const novo=mud.full?mud.full:m.has(p)?{...m.get(p),...mud.patch}:null;if(!novo)return;
+    if(casa(novo))m.set(p,novo);else m.delete(p);agenda(0)});
    logado().then(()=>{if(!vivo)return;un=canal('c:'+col,'col=eq.'+col,{ev:pl=>{if(!vivo)return;
      if(pl.eventType==='DELETE'){const p=pl.old&&pl.old.path;if(p&&m.delete(p)){if(lim&&m.size<lim)carregar();else agenda()}return}
      const r=pl.new;if(casa(r.data))m.set(r.path,r.data);else m.delete(r.path);agenda()},rec:carregar});carregar()});
-   return()=>{vivo=false;clearTimeout(t);un&&un()}}};
+   return()=>{vivo=false;clearTimeout(t);unL();un&&un()}}};
  async function buscar(){const out=[];const max=lim||1e9;let de=0;
   while(out.length<max){const n=Math.min(1000,max-out.length);let r=sb.from('rp_docs').select('path,data').eq('col',col);
    for(const [f,o,v] of wh||[]){const k='data->>'+f;r=o==='<'?r.lt(k,v):o==='<='?r.lte(k,v):o==='>'?r.gt(k,v):o==='>='?r.gte(k,v):r.eq(k,v)}
@@ -7131,12 +7142,18 @@ function etqSalvar(c){try{localStorage.setItem('rp_etq',JSON.stringify(c))}catch
 const etqDestino=p=>p.interno?['LOJA PRÓPRIA','🏬']:p.entrega==='mercado_livre'?['MERCADO LIVRE','🟡']:(p.entrega==='correios'||p.entrega==='transportadora')?[(p.freteServico||'ENVIO').toUpperCase(),'📦']:p.entrega==='entrega_local'?['ENTREGA RIBER PRINT','🛵']:['RETIRADA NA LOJA','🏬'];
 function etqHtml(lista,cfg,c){const x=escH;const [W,H]=ETQ_TAM[c.tam]||ETQ_TAM['100x150'];const pq=H<=60;const emp=(cfg&&cfg.empresa&&cfg.empresa.nome)||'RIBER PRINT';
  const um=p=>{const e=uniErp(p);const d=etqDestino(p);const pronto=p.impressoEm||p.prontoEm||new Date().toISOString();const its=e.itens;
-  const itTx=its.map(i=>i.dtf?`<li><b>${x(i.nome)}</b> · ${x(num(i.metros))} m</li>`:`<li><b>${x(num(i.qtd))}×</b> ${x(i.nome)}${i.sku?' <small>'+x(i.sku)+'</small>':''}</li>`).join('');
-  const arq=(p.arquivos||[]).length;const end=['envio','local'].includes(e.entrega)&&e.endereco?`<div class="end">${x(e.endereco)}${p.cepEntrega?' · CEP '+x(cepF(p.cepEntrega)):''}</div>`:'';
+  const itTx=its.map((i,k)=>{const o=String((p.itens||[])[k]?.obs||'').trim();return(i.dtf?`<li><b>${x(i.nome)}</b> · ${x(num(i.metros))} m`:`<li><b>${x(num(i.qtd))}×</b> ${x(i.nome)}${i.sku?' <small>'+x(i.sku)+'</small>':''}`)+(o?`<div class="io">${x(o)}</div>`:'')+'</li>'}).join('');
+  const arq=(p.arquivos||[]).length;
+  const arqs=(p.arquivos||[]).filter(a=>a&&a.nome).map(a=>`<li>${a.qtd>1?'<b>'+a.qtd+'×</b> ':''}${x(a.nome)}${a.larguraCm?' <small>('+x(num(a.larguraCm,1))+'×'+x(num(a.alturaCm,1))+' cm)</small>':''}</li>`).join('');
+  const limpa=t=>String(t||'').replace(/^Pedido com artes montado no sistema\s*·\s*/,'').replace(/(\d+× [^;·]+?\.(png|jpe?g|pdf|tiff?)\s*\([^)]*\)\s*;?\s*)+/gi,'').replace(/^\s*·\s*|\s*·\s*$/g,'').trim();
+  const notas=[];const add=(rot,t)=>{t=String(t||'').trim();if(t&&!notas.some(n=>n[1].toUpperCase().includes(t.toUpperCase())))notas.push([rot,t])};
+  add('Obs.',p.obsCliente);add('Obs.',p.obsDigitada);add('Interna',limpa(p.obsInterna));add('Obs.',p.obs);
+  const extra=[p.prioridade&&!['normal',''].includes(p.prioridade)?'PRIORIDADE '+String(p.prioridade).toUpperCase():'',p.previsao?'Previsão '+dBR(String(p.previsao).slice(0,10)):'',p.designer?'Designer: '+p.designer:'',p.maquinaNome?'Máquina: '+p.maquinaNome:''].filter(Boolean).join(' · ');
+  const tam=(itTx+arqs+notas.map(n=>n[1]).join(' ')).replace(/<[^>]+>/g,'').length;const red=tam>700?.62:tam>450?.72:tam>260?.84:1;const end=['envio','local'].includes(e.entrega)&&e.endereco?`<div class="end">${x(e.endereco)}${p.cepEntrega?' · CEP '+x(cepF(p.cepEntrega)):''}</div>`:'';
   return`<div class="et"><div class="top"><span>${x(emp)}</span><span>${x(dhBR(pronto))}</span></div>
    <div class="dest">${d[0]}</div>
    <div class="num">#${p.numero}</div><div class="cli">${x(e.cliente)}</div>${pq?'':`<div class="tel">${x(fone(e.whats))}</div>`}${pq?'':end}
-   ${pq?`<div class="res">${its.length} item(ns)${arq?' · '+arq+' arte(s)':''}</div>`:`<ul>${itTx}</ul>${arq?`<div class="res">${arq} arte(s)</div>`:''}`}
+   ${pq?`<div class="res">${its.length} item(ns)${arq?' · '+arq+' arte(s)':''}${notas.length?' · '+x(notas.map(n=>n[1]).join(' · ')).slice(0,160):''}</div>`:`<div class="mid" style="font-size:${(10*fs*red).toFixed(2)}pt"><ul>${itTx}</ul>${arqs?`<div class="tt">Arquivos (${arq})</div><ul class="ar">${arqs}</ul>`:''}${notas.map(n=>`<div class="nt"><b>${x(n[0])}:</b> ${x(n[1])}</div>`).join('')}${extra?`<div class="ex">${x(extra)}</div>`:''}</div>`}
    <div class="pr">Pronto em ${x(new Date(pronto).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}))}${Number(p.saldo||0)>0.009?' · <b>FALTA '+x(moeda(p.saldo))+'</b>':''}</div>
    <div class="bc">${code128Svg(e.cod,60,2)}<div>${x(e.cod)}</div></div></div>`};
  const fs=pq?0.62:1;const todas=lista.flatMap(p=>Array(Math.max(1,Number(c.copias)||1)).fill(p));
@@ -7144,7 +7161,7 @@ function etqHtml(lista,cfg,c){const x=escH;const [W,H]=ETQ_TAM[c.tam]||ETQ_TAM['
  .et{width:${W}mm;height:${H}mm;padding:${pq?1.5:3}mm;display:flex;flex-direction:column;overflow:hidden;page-break-after:always;break-after:page}
  .top{display:flex;justify-content:space-between;font-size:${8*fs}pt}.dest{background:#000;color:#fff;font-weight:900;text-align:center;font-size:${15*fs}pt;padding:${pq?.5:1.5}mm;margin:${pq?.6:1.5}mm 0;border-radius:1.5mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
  .num{font-size:${34*fs}pt;font-weight:900;line-height:1}.cli{font-size:${15*fs}pt;font-weight:800;line-height:1.15}.tel{font-size:${10*fs}pt}.end{font-size:${9.5*fs}pt;margin-top:1mm;line-height:1.2}
- ul{margin:1.5mm 0 0;padding-left:4mm;font-size:${10*fs}pt;line-height:1.25;flex:1;overflow:hidden}li small{font-size:8pt}.res{font-size:${9*fs}pt;margin-top:.5mm}.pr{font-size:${9.5*fs}pt;margin-top:auto;padding-top:1mm}
+ .mid{flex:1;overflow:hidden}ul{margin:1.2mm 0 0;padding-left:4mm;font-size:1em;line-height:1.22}li small{font-size:.8em}.io{font-size:.9em;font-style:italic}.tt{font-weight:800;font-size:.9em;margin-top:1.2mm;border-top:1px solid #000;padding-top:.8mm}ul.ar{font-size:.9em;margin-top:.3mm}.nt{font-size:1em;margin-top:1.2mm;border:1.2px solid #000;border-radius:1.2mm;padding:.8mm 1.2mm;line-height:1.2;font-weight:600}.ex{font-size:.85em;margin-top:1mm}.res{font-size:${9*fs}pt;margin-top:.5mm}.pr{font-size:${9.5*fs}pt;margin-top:auto;padding-top:1mm}
  .bc{text-align:center;font:${9*fs}pt monospace;margin-top:1mm}.bc svg{width:100%;height:${pq?11:17}mm}</style><body>${todas.map(um).join('')}</body></html>`}
 function etqImprimir(lista,cfg,c){const cc=c||etqCfg();imprimirHtml(etqHtml(lista,cfg,cc),'Etiqueta '+(lista.length===1?'#'+lista[0].numero:''))}
 /* chamada quando o pedido é marcado como impresso */
