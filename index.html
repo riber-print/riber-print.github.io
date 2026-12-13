@@ -2866,7 +2866,7 @@ function App(){
  useEffect(()=>{(async()=>{const [d,u]=await Promise.all([claude.use('db'),claude.use('user')]);setDb(d);setUser(u);
   if(u){setOwner(!!(await u.isOwner()));setMe(await u.id())}})()},[]);
  useEffect(()=>{const h=()=>setView((location.hash||'#dashboard').slice(1));addEventListener('hashchange',h);return()=>removeEventListener('hashchange',h)},[]);
- const cfgD=useDoc(db,'erp/config');const cfg=useMemo(()=>({...CONFIG_PADRAO,...(cfgD.data||{}),empresa:{...CONFIG_PADRAO.empresa,...((cfgD.data||{}).empresa||{})}}),[cfgD.data]);
+ const cfgD=useDoc(db,'erp/config');const cfg=useMemo(()=>({...CONFIG_PADRAO,...(cfgD.data||{}),empresa:{...CONFIG_PADRAO.empresa,...((cfgD.data||{}).empresa||{})}}),[cfgD.data]);window.__rpCfg=cfg;
  const cli=useCol(db,'clientes');const prd=useCol(db,'produtos');const ped=useColTudo(db,'pedidos','criadoEm');const fch=useCol(db,'fechamentos');const colb=useCol(db,'colaboradores');const forn=useCol(db,'fornecedores');const sol=useCol(db,'solicitacoes');const lped=useCol(db,'lojaPedidos');const comp=useCol(db,'compras');const ctg=useCol(db,'contagens');const calb=useCol(db,'calibracoes');const camp=useCol(db,'campanhas');const skm=useCol(db,'skumap');const cot=useCol(db,'cotacoes');const dsp=useCol(db,'disparos');const cup=useCol(db,'cupons');const conv=useCol(db,'convites');const convPrev=useRef(null);useEffect(()=>{const m={};for(const x of conv.rows)m[x.id]=x.status;if(convPrev.current){for(const x of conv.rows)if(x.status==='concluido'&&convPrev.current[x.id]&&convPrev.current[x.id]!=='concluido')try{toast(x.tipo==='fornecedor'?'✅ Fornecedor '+(x.fornecedorNome||'')+' fez o cadastro pelo link'+(x.atualizouExistente?' (cadastro existente atualizado)':'')+'. Já está em Compras e fornecedores.':'✅ '+(x.clienteNome||'Cliente')+' fez o cadastro pelo link'+(x.atualizouExistente?' (cadastro existente atualizado)':'')+'. Já está em Clientes.')}catch(e){}}convPrev.current=m},[conv.rows]);const cotPrev=useRef(null);useEffect(()=>{const m={};for(const q of cot.rows)m[q.id]=q.status;if(cotPrev.current){for(const q of cot.rows)if(q.status==='aprovada'&&cotPrev.current[q.id]&&cotPrev.current[q.id]!=='aprovada')try{toast('Orçamento nº '+q.numero+' aprovado pelo cliente '+(q.clienteNome||'')+'. Abra em Cotações para fechar o pedido.')}catch(e){}}cotPrev.current=m},[cot.rows]);const lsk=useCol(db,'lotesSku');const pap=useCol(db,'papeis');const ins=useCol(db,'insumos');const maq=useCol(db,'maquinas');const imp=useCol(db,'impressoes',['data','desc']);const eqp=useCol(db,'equipe');const lanc=useCol(db,'lancamentos');
  // registra o visitante na equipe (para o administrador atribuir o papel)
  useEffect(()=>{if(!db||!me||!eqp.ok)return;if(!eqp.rows.some(r=>r.id===me))db.doc('equipe/'+me).set({desde:new Date().toISOString()}).catch(()=>{})},[db,me,eqp.ok]);
@@ -3849,6 +3849,7 @@ async function moverPedido({db,p,etapa,me,pode,produtos,toast,abrir}){
     await db.doc('produtos/'+pid).update({variantes,movimentos:mov})}
    np.baixaEstoque=true;np.entregueEm=agora}
   const {id:_x,...c}=normalizar(np,me);await db.doc('pedidos/'+p.id).set(c);toast('#'+p.numero+' → '+etapa.nome);
+  if(c.statusProd==='pronto'&&p.statusProd!=='pronto'&&!np.cancelado)etqAuto({...np,id:p.id},null); // ficou pronto: etiqueta térmica do pedido
   if(ONLINE()&&abrir&&np.entrega&&np.entrega!=='retirada'&&!np.cancelado&&['pronto','entregue'].includes(c.statusProd)&&!(p.etiqueta&&p.etiqueta.id))abrir('etiqueta',p.id)}
  catch(e){toast('Erro ao mover: '+(e.message||e.code),1)}}
 
@@ -6982,7 +6983,7 @@ async function imprimirSeparacao(es,ctx){const urls=await ljUrls(es.flatMap(uniA
    Sai sozinha quando o operador marca o pedido como impresso (neste computador, se estiver ligada) e pode ser reimpressa.
    Tem o código de barras RPP<nº> que a expedição bipa no Checkout para dar baixa. Configuração por computador (cada máquina decide se imprime). */
 const ETQ_TAM={'100x150':[100,150,'10 × 15 cm (padrão de envio)'],'100x100':[100,100,'10 × 10 cm'],'100x50':[100,50,'10 × 5 cm'],'80x50':[80,50,'8 × 5 cm'],'60x40':[60,40,'6 × 4 cm']};
-const ETQ_PADRAO={ativo:false,tam:'100x150',copias:1,comprovante:false,baixaAuto:true};
+const ETQ_PADRAO={ativo:true,tam:'100x150',copias:1,comprovante:false,baixaAuto:true};
 function etqCfg(){try{return{...ETQ_PADRAO,...JSON.parse(localStorage.getItem('rp_etq')||'{}')}}catch(e){return{...ETQ_PADRAO}}}
 function etqSalvar(c){try{localStorage.setItem('rp_etq',JSON.stringify(c))}catch(e){}}
 const etqDestino=p=>p.interno?['LOJA PRÓPRIA','🏬']:p.entrega==='mercado_livre'?['MERCADO LIVRE','🟡']:(p.entrega==='correios'||p.entrega==='transportadora')?[(p.freteServico||'ENVIO').toUpperCase(),'📦']:p.entrega==='entrega_local'?['ENTREGA RIBER PRINT','🛵']:['RETIRADA NA LOJA','🏬'];
@@ -7005,7 +7006,8 @@ function etqHtml(lista,cfg,c){const x=escH;const [W,H]=ETQ_TAM[c.tam]||ETQ_TAM['
  .bc{text-align:center;font:${9*fs}pt monospace;margin-top:1mm}.bc svg{width:100%;height:${pq?11:17}mm}</style><body>${todas.map(um).join('')}</body></html>`}
 function etqImprimir(lista,cfg,c){const cc=c||etqCfg();imprimirHtml(etqHtml(lista,cfg,cc),'Etiqueta '+(lista.length===1?'#'+lista[0].numero:''))}
 /* chamada quando o pedido é marcado como impresso */
-function etqAuto(p,cfg){const c=etqCfg();if(!c.ativo||!p)return;try{etqImprimir([p],cfg,c)}catch(e){console.warn('etiqueta',e)}}
+const ETQ_FEITAS=new Set();
+function etqAuto(p,cfg){const c=etqCfg();if(!c.ativo||!p||!p.id||ETQ_FEITAS.has(p.id))return;ETQ_FEITAS.add(p.id);setTimeout(()=>ETQ_FEITAS.delete(p.id),10*60e3);try{etqImprimir([p],cfg||window.__rpCfg,c)}catch(e){console.warn('etiqueta',e)}}
 function EtqConfig({cfg,toast,onClose}){const [c,setC]=useState(etqCfg);const set=v=>setC({...c,...v});
  const teste={numero:1234,clienteNome:'Cliente Teste da Silva',clienteWhats:'16999990000',entrega:'correios',freteServico:'Correios SEDEX',endereco:'Rua Exemplo, 100, Centro, Franca/SP',cepEntrega:'14400000',impressoEm:new Date().toISOString(),itens:[{descricao:'DTF Têxtil',qtd:2.4,unidade:'metro_linear',tipoDtf:'textil'},{descricao:'Camiseta Basic Comfort preta G',sku:'TSF PRETO G',qtd:5,unidade:'unidade'}],arquivos:[{nome:'a.png'},{nome:'b.png'}]};
  return html`<${Modal} title="🏷️ Etiqueta térmica e checkout" sub="Vale só para ESTE computador — ligue nos computadores da produção que têm a impressora térmica" onClose=${onClose}>
