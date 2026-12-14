@@ -1,6 +1,16 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
+<script>
+/* Pixel da Meta (Instagram/Facebook Ads): coloque o ID do Pixel abaixo. Vazio = desligado. */
+window.RP_PIXEL_ID=window.RP_PIXEL_ID||'';
+(function(){var id=String(window.RP_PIXEL_ID||'').replace(/\D/g,'');window.rpPx=function(){};if(!id)return;
+!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+fbq('init',id);fbq('track','PageView');
+var ult='';window.rpPx=function(ev,d,uma){try{if(uma){var k='rppx_'+ev+'_'+uma;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}fbq('track',ev,Object.assign({currency:'BRL'},d||{}))}catch(e){}};
+window.rpPxPagina=function(h){if(h===ult)return;var pri=!ult;ult=h;if(!pri)try{fbq('track','PageView')}catch(e){}};})();
+</script>
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>RIBER PRINT — DTF, camisetas e personalizados</title>
@@ -237,7 +247,8 @@ const chave=i=>i.dtf?'dtf|'+i.rid:i.prodId+'|'+i.varId+'|'+(i.pers?i.pers.k:'');
 function addCar(prodId,varId,qtd,pers){const p=prod(prodId);const v=p&&p.variantes.find(x=>x.id===varId);if(!v)return false;const k=prodId+'|'+varId+'|'+(pers?pers.k:'');const it=S.car.find(i=>chave(i)===k);
  const ja=p.encomenda?0:S.car.filter(i=>i.prodId===prodId&&i.varId===varId).reduce((s,i)=>s+i.qtd,0);
  const max=v.disponivel;if(!p.encomenda&&ja+qtd>max){toast(max?'Só temos '+max+' em estoque de '+nomeVar(v):'Esgotado');if(ja>=max)return false;qtd=max-ja}
- if(it){it.qtd+=qtd;if(pers)it.pers=pers}else S.car.push({prodId,varId,qtd,...(pers?{pers}:{})});salvarCar();return true}
+ if(it){it.qtd+=qtd;if(pers)it.pers=pers}else S.car.push({prodId,varId,qtd,...(pers?{pers}:{})});salvarCar();
+ try{rpPx('AddToCart',{content_ids:[prodId],content_name:p.nome,content_type:'product',value:Math.round((Number((p.promo&&p.promo.preco)||p.preco)||0)*qtd*100)/100,num_items:qtd})}catch(e){}return true}
 function linhasCar(){const qp={};for(const i of S.car)if(!i.dtf)qp[i.prodId]=(qp[i.prodId]||0)+i.qtd;
  return S.car.map(i=>{if(i.dtf)return{...i,sub:Number(i.subtotal)||0,de:Number(i.subtotal)||0};const p=prod(i.prodId);const v=p&&p.variantes.find(x=>x.id===i.varId);if(!p||!v)return{...i,falta:true};const pr=precoUnit(p,v,qp[i.prodId]);return{...i,p,v,...pr,sub:r2(pr.preco*i.qtd),max:v.disponivel,qp:qp[i.prodId]}})}
 function cotaKey(){return JSON.stringify([itensApi().map(i=>[i.prodId,i.varId,i.qtd]),dtfMetros()])}
@@ -252,7 +263,7 @@ const num2=v=>(Number(v)||0).toLocaleString('pt-BR',{maximumFractionDigits:2});
 const dtfDesc=i=>num2(i.metros)+' m'+(Number(i.metrosCobrados)>Number(i.metros)?' (cobrado '+num2(i.metrosCobrados)+' m)':'')+' · '+(i.arquivos||[]).length+' arte'+((i.arquivos||[]).length===1?'':'s')+' · '+brl(i.preco)+'/m';
 const DTFTH='data:image/svg+xml,'+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 80'><rect width='64' height='80' rx='8' fill='#111'/><text x='32' y='47' font-family='Arial' font-size='16' font-weight='700' fill='#fff' text-anchor='middle'>DTF</text></svg>");
 // ponte com o bloco do DTF (pedido.html): o DTF entra no mesmo carrinho
-window.RP_LOJA={addDtf(it,pref){S.car=S.car.filter(i=>!(i.dtf&&i.rid===it.rid));S.car.push(it);salvarCar();
+window.RP_LOJA={addDtf(it,pref){S.car=S.car.filter(i=>!(i.dtf&&i.rid===it.rid));S.car.push(it);salvarCar();try{rpPx('AddToCart',{content_ids:['dtf-'+(it.tipo||'textil')],content_name:it.tipo==='uv'?'DTF UV':'DTF Têxtil',content_type:'product',value:Number(it.subtotal)||0})}catch(e){}
   try{const C=pref&&pref.cliente||{};if(dig(C.cep).length===8)ls.set('cep',dig(C.cep));ls.set('dtfPref',{entrega:pref&&pref.entrega||'',end:{cep:dig(C.cep),rua:C.endereco||'',numero:C.numero||'',complemento:C.complemento||'',bairro:C.bairro||'',cidade:C.cidade||'',uf:C.uf||''},doc:dig(C.documento),nome:C.nome||'',whatsapp:dig(C.whatsapp),email:C.email||''})}catch(e){}
   CK.ent=null;toast(nomeDtf(it)+' adicionado ao carrinho')}};
 const persResumo=(pe,html)=>pe&&pe.artes&&pe.artes.length?(html?`<div class="lp">🎨 Personalizada · ${pe.artes.map(a=>esc(a.areaNome||areaNome(a.area))+': '+esc(a.nome)).join(' · ')}</div>${pe.obs?`<div class="sm mut">“${esc(pe.obs)}”</div>`:''}`:''):'';
@@ -282,6 +293,7 @@ function montarLoja(){const L=S.loja;document.title=L.nome+' — DTF, camisetas 
 
 /* ---------- telas ---------- */
 function rota(soDados){const h=location.hash.replace(/^#\/?/,'');const [a,b,c]=h.split('/').map(decodeURIComponent);
+ if(!soDados){window.rpPxPagina&&rpPxPagina(h);if(a==='p'&&b&&S.ok){const p=prod(b);if(p)rpPx('ViewContent',{content_ids:[p.id],content_name:p.nome,content_type:'product',value:Number((p.promo&&p.promo.preco)||p.preco)||0},'p'+p.id)}}
  document.body.classList.toggle('home',!a&&!S.filtro.q);navAtivo(a);
  document.body.classList.toggle('temmbar',a==='p');
  if(!S.ok){if(S.erro)app.innerHTML=`<div class="vazio"><h2>Não foi possível abrir a loja</h2><p>${esc(S.erro)}</p><button class="btn p" onclick="carregar()">Tentar de novo</button></div>`;else app.innerHTML=`<div class="grid">${Array(8).fill('<div class="sk" style="aspect-ratio:4/6"></div>').join('')}</div>`;return}
@@ -472,7 +484,7 @@ function entInicial(){const u=S.perfil||{};const E0=u.endereco||{};const L=S.loj
  const E=E0.rua?E0:(temDtf&&D&&D.end&&D.end.rua?D.end:E0);let tipo=L.envio?'envio':'retirada';
  if(temDtf&&D){if(D.entrega==='retirada'&&L.retirada!==false)tipo='retirada';else if(D.entrega==='local'&&entLocal())tipo='local';else if(D.entrega==='envio'&&L.envio)tipo='envio'}
  return{tipo,end:{cep:E.cep||ls.get('cep','')||'',rua:E.rua||'',numero:E.numero||'',complemento:E.complemento||'',bairro:E.bairro||'',cidade:E.cidade||'',uf:E.uf||''},doc:u.doc||(D&&D.doc)||'',ops:null,serv:null,carr:false,erro:'',chave:'',loc:null}}
-function telaCheckout(){const T=totaisCar();if(!T.L.length)return ir('#/carrinho');
+function telaCheckout(){const T=totaisCar();if(!T.L.length)return ir('#/carrinho');try{rpPx('InitiateCheckout',{value:T.sub,num_items:T.L.length,content_ids:T.L.map(l=>l.dtf?'dtf-'+(l.tipo||'textil'):l.prodId)},'ck'+T.L.length+'_'+Math.round(T.sub))}catch(e){}
  if(!S.token){ls.set('depois','#/checkout');return telaLogin('Para finalizar, entre ou crie sua conta. É rápido!')}
  if(!CK.ent)CK.ent=entInicial();const EN=CK.ent;const L=S.loja.entrega||{retirada:true};if(EN.tipo==='envio'&&!L.envio)EN.tipo='retirada';if(EN.tipo==='retirada'&&L.retirada===false)EN.tipo='envio';
  if(EN.tipo==='local'&&!entLocal())EN.tipo=L.envio?'envio':'retirada';const envio=EN.tipo==='envio';const local=EN.tipo==='local';const GL=entLocal();if(envio&&EN.ops&&EN.chave!==cotaKey()){EN.ops=null;EN.serv=null}if(local&&EN.loc&&EN.loc.chave!==JSON.stringify([EN.end.cep,EN.end.rua,EN.end.numero,dtfMetros()]))EN.loc=null;
@@ -520,7 +532,7 @@ async function finalizar(){const b=$('#bfin');const EN=CK.ent;const envio=EN&&EN
   entrega={tipo:'envio',servico:fs.id,preco:fs.preco,endereco:E,doc:EN.doc||(S.perfil||{}).doc||''}}
  if(EN&&EN.tipo==='local'){if(!EN.loc||!EN.loc.ok)return toast('Calcule a entrega');entrega={tipo:'local',endereco:EN.end,preco:EN.loc.preco}}
  b.disabled=true;b.textContent='Registrando seu pedido…';$('#ckmsg').innerHTML='';
- try{const j=await api({acao:'pedir',token:S.token,pagamento:CK.pag,obs:CK.obs,itens:itensApi(),dtf:dtfApi(),entrega});ls.set('dtfPref',null);
+ try{const j=await api({acao:'pedir',token:S.token,pagamento:CK.pag,obs:CK.obs,itens:itensApi(),dtf:dtfApi(),entrega});ls.set('dtfPref',null);try{rpPx('AddPaymentInfo',{value:Number(j.pedido&&j.pedido.total)||0,content_category:CK.pag},'pg'+(j.pedido&&j.pedido.id))}catch(e){}
   for(const pid of new Set(S.car.filter(i=>i.pers).map(i=>i.prodId)))ls.set('pers_'+pid,null);
   S.car=[];salvarCar();CK.obs='';CK.ent=null;S.pedidos=null;if(PS)PS.id=null;
   if(j.pagar&&j.pagar.url){b.textContent='Abrindo o pagamento…';location.href=j.pagar.url;return}
@@ -586,7 +598,8 @@ function linhaTempo(p){const can=['cancelado','expirado'].includes(p.status);con
   ['Retirado',p.retiradoEm?dhBR(p.retiradoEm):'',p.status==='retirado']];
  if(can)return`<div class="msg e">${p.status==='expirado'?'Este pedido expirou porque o pagamento não foi feito a tempo. As peças voltaram para o estoque.':'Pedido cancelado'+(p.motivo?': '+esc(p.motivo):'')+'.'}</div>`;
  return`<ul class="tl">${passos.map(([t,d,ok],i)=>`<li class="${ok?'ok':''}"><div class="d">${ok?'✓':i+1}</div><div><b>${t}</b><span>${esc(d||'')}</span></div></li>`).join('')}</ul>`}
-function detalhePedido(p,logado){const P=S.loja?S.loja.pagamento:{};const podePagar=!p.pago&&['aguardando_pagamento','confirmado'].includes(p.status);const wa=dig(p.whatsapp||S.loja?.whatsapp).replace(/^55/,'');
+function detalhePedido(p,logado){const P=S.loja?S.loja.pagamento:{};
+ try{if(p&&p.id&&(p.pago||['na_loja','fechamento'].includes(p.pagamento))&&!['cancelado','expirado'].includes(p.status)){const k='rppx_compra_'+p.id;if(!localStorage.getItem(k)){localStorage.setItem(k,'1');rpPx('Purchase',{value:Number(p.total)||0,content_ids:(p.itens||[]).map(i=>i.dtf?'dtf-'+(i.dtf.tipo||'textil'):i.prodId).filter(Boolean),content_type:'product',num_items:(p.itens||[]).length})}}}catch(e){}const podePagar=!p.pago&&['aguardando_pagamento','confirmado'].includes(p.status);const wa=dig(p.whatsapp||S.loja?.whatsapp).replace(/^55/,'');
  return`${logado?`<a class="sm" href="#/conta/pedidos">← Meus pedidos</a>`:''}<div class="row between wrapf" style="margin:8px 0 14px"><h2 style="margin:0">Pedido #${p.numero}</h2><span class="st ${p.status}">${stNome(p)}</span></div>
  <div class="lay2"><div>
   ${p.entrega!=='envio'&&!['cancelado','expirado','retirado'].includes(p.status)&&p.codigoRetirada?`<div class="codigo" style="margin-bottom:14px"><div id="qrp"></div><div><div class="sm" style="opacity:.75">Código de retirada</div><div class="n">${esc(p.codigoRetirada)}</div><div class="sm" style="opacity:.75">Mostre este código no balcão</div></div></div>`:''}
@@ -921,7 +934,7 @@ function precoP(p,q,vid){const v=(p.variantes||[]).find(x=>x.id===vid);let pr=Nu
 function itensProd(){return Object.entries(S.prods).map(([k,x])=>{const p=(S.cfg.produtos||[]).find(y=>y.id===x.produtoId);if(!p||!(x.qtd>0))return null;const preco=precoP(p,x.qtd,x.varianteId);return{k,p,...x,preco,subtotal:Math.round(x.qtd*preco*100)/100}}).filter(Boolean)}
 const pecasProd=()=>itensProd().filter(i=>i.p.unidade==='unidade').reduce((t,i)=>t+i.qtd,0);
 let tPreco=null;function cotarPreco(){clearTimeout(tPreco);tPreco=setTimeout(async()=>{layout=montar();if(!layout.metros||S.cliente.nome.trim().length<2||dig(S.cliente.whatsapp).length<10){S.preco=null;render();return}S.preco='carregando';render();
- try{S.preco=await api({acao:'preco',tipo:ehUv()?'uv':'textil',whatsapp:S.cliente.whatsapp,documento:S.cliente.documento,cep:S.cliente.cep,cupom:S.cupom||'',metros:layout.metros});T('cotacao',{metros:layout.metros,preco:S.preco.preco},true)}catch(e){S.preco=null}render()},250)}
+ try{S.preco=await api({acao:'preco',tipo:ehUv()?'uv':'textil',whatsapp:S.cliente.whatsapp,documento:S.cliente.documento,cep:S.cliente.cep,cupom:S.cupom||'',metros:layout.metros});T('cotacao',{metros:layout.metros,preco:S.preco.preco},true);try{window.rpPx&&layout.metros>0&&rpPx('ViewContent',{content_ids:['dtf-'+(ehUv()?'uv':'textil')],content_name:ehUv()?'DTF UV':'DTF Têxtil',content_type:'product',value:Number(S.preco.preco)||0},'dtfpreco')}catch(e){}}catch(e){S.preco=null}render()},250)}
 function precoLiberado(){return S.preco&&S.preco!=='carregando'&&!S.preco.precisaDoc&&!S.preco.precisaCep&&S.preco.preco>0}
 async function buscaCep(){const c=dig(S.cliente.cep);if(c.length!==8)return;try{const r=await(await fetch('https://viacep.com.br/ws/'+c+'/json/')).json();if(!r.erro){Object.assign(S.cliente,{endereco:r.logradouro||S.cliente.endereco,bairro:r.bairro||S.cliente.bairro,cidade:r.localidade,uf:r.uf});render()}}catch(e){}}
 const semAc=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
@@ -940,7 +953,7 @@ async function enviar(){const C=S.cliente;const IP=itensProd();if(!S.arqs.length
  try{const up=S.arqs.length?await api({acao:'upload',arquivos:S.arqs.map(a=>({nome:a.nome,tipo:a.file.type,tamanho:a.file.size}))}):{rid:null,uploads:[]};
   for(let i=0;i<S.arqs.length;i++){const u=up.uploads[i];const {error}=await sb.storage.from('artes').uploadToSignedUrl(u.path,u.token,S.arqs[i].file,{contentType:S.arqs[i].file.type});if(error)throw new Error('Falha ao enviar '+S.arqs[i].nome+': '+error.message);S.arqs[i].path=u.path;S.prog=Math.round((i+1)/S.arqs.length*90);render()}
   const r=await api({acao:'enviar',tipo:ehUv()?'uv':'textil',rid:up.rid,site:$('#site')?.value||'',cliente:C,arquivos:S.arqs.map(a=>({nome:a.nome,path:a.path,larguraCm:a.larg,alturaCm:a.alt,qtd:a.qtd,dpi:a.dpi,girar:a.girar!==false})),metros:layout.metros,cupom:S.preco&&S.preco.cupom&&S.preco.cupom.ok?S.preco.cupom.codigo:'',montagem:layout.pecas.length?{W:layout.W,comp:Math.round(layout.comp*1000)/1000,pecas:layout.pecas.map(p=>[S.arqs.indexOf(p.a),Math.round(p.x*1000)/1000,Math.round(p.y*1000)/1000,Math.round(p.w*1000)/1000,Math.round(p.h*1000)/1000,p.rot?1:0])}:null,produtos:IP.map(i=>({produtoId:i.produtoId,varianteId:i.varianteId||'',qtd:i.qtd,obs:i.obs||''})),entrega:S.entrega,frete:S.frete,obs:(S.obs||'')+(()=>{if(ehUv()){S.prevFeito=previsaoHtml(layout.metros,true);return''}const v=previsao(layout.metros);if(!v)return'';S.prevFeito=previsaoHtml(layout.metros,true);return (S.obs?'\n':'')+'[Previsão mostrada no site: impresso '+diaTxt(v.pronto,true)+(S.entrega==='envio'?' · postagem '+diaTxt(v.post):'')+']'})()});
-  S.feito=r;T('pedido',{numero:r.numero,total:r.total,metros:r.metros,identificado:S.preco?.identificado||false});S.enviando=false;render();window.scrollTo(0,0)}catch(e){S.enviando=false;S.msg=e.message||'Não foi possível enviar';T('erro',{msg:String(S.msg).slice(0,140)});render()}}
+  S.feito=r;try{window.rpPx&&rpPx('Lead',{value:Number(r.total)||0,content_name:'DTF cotação'})}catch(e){}T('pedido',{numero:r.numero,total:r.total,metros:r.metros,identificado:S.preco?.identificado||false});S.enviando=false;render();window.scrollTo(0,0)}catch(e){S.enviando=false;S.msg=e.message||'Não foi possível enviar';T('erro',{msg:String(S.msg).slice(0,140)});render()}}
 function aviso(m){S.msg=m;render()}
 
 /* ---------- comprar: envia as artes e coloca o DTF no carrinho da loja (pagamento pelo Mercado Pago) ---------- */
