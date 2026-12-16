@@ -3482,9 +3482,12 @@ function EditarArtesDlg({db,p,cfg,produtos=[],clientes=[],me,pode,toast,onClose}
  /* metros: o que mudou nas artes entra no item de DTF (mantém o que não é arte, ex. ajuste manual) */
  const M0=useMemo(()=>{try{return montagemSolic(p,cfg)}catch(e){return null}},[p.id,p.montagem,p.arquivos]);
  const mtArte=(e)=>Number(e.a&&e.a.metros)||0;
- const antes=r3((M0&&M0.comp>0?Math.ceil(M0.comp-1e-9)/100:0)+sum((p.arquivos||[]).filter(a=>a.montado&&!a.impresso&&a.path),a=>Number(a.metros)||0));
+ const compOrig=useMemo(()=>{if(M0&&M0.comp>0)return M0.comp;const est=(p.arquivos||[]).filter(a=>a&&a.path&&!a.montado&&!a.impresso&&Number(a.larguraCm)>0&&Number(a.alturaCm)>0).map((a,i)=>({arquivo:'o'+i,larg:Number(a.larguraCm),alt:Number(a.alturaCm),qtd:Math.max(1,Math.round(Number(a.qtd)||1))}));if(!est.length)return 0;
+  try{const r=montarRolo([{est}],W,esp,'compacto',true);return r.erro?null:r.comp}catch(e){return null}},[M0,p.arquivos,W,esp]);
+ const antesOk=compOrig!==null;
+ const antes=r3((compOrig>0?Math.ceil(compOrig-1e-9)/100:0)+sum((p.arquivos||[]).filter(a=>a.montado&&!a.impresso&&a.path),a=>Number(a.metros)||0));
  const depois=r3((comp>0?Math.ceil(comp-1e-9)/100:0)+sum(L.filter(e=>e.montado&&!e.travado),mtArte));
- const mtItens=r3(sum(itDtf,metrosItem));const calc=Math.max(0,r3(mtItens-antes+depois));const metros=mtS!==''?Math.max(0,pn(mtS)):calc;
+ const mtItens=r3(sum(itDtf,metrosItem));const calc=antesOk?Math.max(0,r3(mtItens-antes+depois)):Math.max(0,r3(depois));const metros=mtS!==''?Math.max(0,pn(mtS)):calc;
  const main=itDtf[0];const prod=main?produtos.find(x=>x.id===main.produtoId):prodDtfTipo(produtos,cfg,tipo);
  const tab=prod&&metros>0?precoPara(prod,cli,metros).preco:0;const preco=precoS!==''?pn(precoS):main?Number(main.preco)||0:tab;
  const novos=L.filter(e=>e.novo);const removidos=(p.arquivos||[]).filter((a,i)=>!L.some(e=>e.orig===i));
@@ -3495,6 +3498,7 @@ function EditarArtesDlg({db,p,cfg,produtos=[],clientes=[],me,pode,toast,onClose}
   if(!main&&!prod)return toast('Cadastre o produto de '+TIPOS_DTF[tipo]+' (metro linear) em Produtos',1);if(metros>0&&!(preco>0))return toast('Informe o preço por metro',1);
   if(!mudouArte&&Math.abs(metros-mtItens)<1e-9&&Math.abs(preco-(main?Number(main.preco)||0:preco))<1e-9)return onClose();
   if(removidos.length&&!confirm('Tirar '+removidos.length+' arte(s) do pedido #'+p.numero+'?'))return;
+  if(mtItens>0&&Math.abs(metros-mtItens)>Math.max(1,mtItens*0.25)&&!confirm('Atenção: os metros do pedido #'+p.numero+' vão mudar de '+num(mtItens)+' m para '+num(metros)+' m. Está certo?'))return;
   setS('Salvando…');try{const ST=window.RP_SB&&window.RP_SB.storage;if(novos.length&&!ST)throw new Error('Envio de artes só na versão hospedada');const mes=diaSP().slice(0,7);const lote=Date.now().toString(36);const ag=new Date().toISOString();
    const arquivos=[];const idx={};
    for(const e of L){if(e.novo)continue;idx[e.id]=arquivos.length;arquivos.push(e.travado||e.montado?e.a:{...e.a,larguraCm:pn(e.larg),alturaCm:pn(e.alt),qtd:Math.round(pn(e.qtd))||1})}
@@ -8254,7 +8258,8 @@ function montagemSolic(x,cfg){const arqs=x.arquivos||[];const usar=i=>{const a=a
   /* a montagem salva só vale se tiver TODAS as artes (pedidos unificados antes da correção tinham só as do 1º pedido) */
   if(ps.length&&idxs.every(i=>cob.has(i)))return{W:Number(x.montagem.W)||Number(x.larguraRolo)||57.899,comp:Number(x.montagem.comp),igual:!(x.unificados||[]).length,
    pecas:ps.map(q=>({i:q[0],x:q[1],y:q[2],w:q[3],h:q[4],rot:!!q[5],ref:{arquivo:arqs[q[0]].path}}))}}
- const W=Number(x.larguraRolo)||57.899,esp=Number(x.espaco??0.5),bor=Number((cfg.portal||{}).borda||0);
+ const tipoX=x.tipoDtf||((x.itens||[]).some(i=>i.tipoDtf==='uv')&&!(x.itens||[]).some(i=>i.tipoDtf==='textil')?'uv':'textil');
+ const W=Number(x.larguraRolo)||(x.montagem&&Number(x.montagem.W))||larguraDtf(cfg,tipoX)||57.899,esp=Number(x.espaco??0.5),bor=Number((cfg.portal||{}).borda||0);
  const ok=idxs.filter(i=>Number(arqs[i].larguraCm)>0&&Number(arqs[i].alturaCm)>0);if(!ok.length)return null;
  const r=encaixar(ok.map(i=>{const a=arqs[i];return{w:Number(a.larguraCm),h:Number(a.alturaCm),qtd:Number(a.qtd)||1,girar:a.girar!==false,ref:{arquivo:a.path,i}}}),W,esp,bor);if(r.erro)return null;
  return{W,comp:r.comp,pecas:r.pecas.map(pc=>({...pc,i:pc.ref&&pc.ref.i})),igual:false}}
