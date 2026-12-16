@@ -8238,14 +8238,16 @@ function PagarUvDlg({db,lst,fornecedores=[],cfg,me,pode,toast,onFeito,onClose}){
 const PORTAL_URL='https://riber-print.github.io/pedido.html';
 /* arquivos acima do limite do armazenamento (50 MB) são guardados em partes e remontados ao baixar, sem perder qualidade */
 const PARTE_ARTE=45*1024*1024;
-async function arteBlob(a){const ST=window.RP_SB.storage.from('artes');if(!a.partes){const {data,error}=await ST.download(a.path);if(error||!data)throw error||new Error('Falha ao baixar');return data}
+/* arte grande que chegou em partes sem o campo "partes" (ex.: carrinho da loja): procura <path>.parte1, .parte2… */
+async function partesSoltas(a){const ST=window.RP_SB.storage.from('artes');const bs=[];for(let i=1;i<=20;i++){const {data,error}=await ST.download(a.path+'.parte'+i);if(error||!data)break;bs.push(data)}return bs.length?new Blob(bs,{type:'image/png'}):null}
+async function arteBlob(a){const ST=window.RP_SB.storage.from('artes');if(!a.partes){const {data,error}=await ST.download(a.path);if(data&&!error)return data;const pb=await partesSoltas(a);if(pb)return pb;throw error||new Error('Falha ao baixar')}
  const bs=[];for(let i=1;i<=a.partes;i++){const {data,error}=await ST.download(a.path+'.parte'+i);if(error||!data)throw error||new Error('Falha ao baixar a parte '+i);bs.push(data)}return new Blob(bs,{type:'image/png'})}
 async function enviarArteBlob(path,blob,prog){const ST=window.RP_SB&&window.RP_SB.storage;if(!ST)throw new Error('Armazenamento indisponível');const b=blob.type==='image/png'?blob:new Blob([blob],{type:'image/png'});
  const nP=b.size>PARTE_ARTE?Math.ceil(b.size/PARTE_ARTE):0;
  if(!nP){const {error}=await ST.from('artes').upload(path,b,{contentType:'image/png',upsert:false});if(error)throw new Error(error.message);return {path}}
  for(let k=1;k<=nP;k++){prog&&prog(k,nP);const {error}=await ST.from('artes').upload(path+'.parte'+k,new Blob([b.slice((k-1)*PARTE_ARTE,k*PARTE_ARTE)],{type:'image/png'}),{contentType:'image/png',upsert:false});if(error)throw new Error(error.message+' (parte '+k+')')}
  return {path,partes:nP}}
-async function urlArte(a){if(!a.partes){const {data}=await window.RP_SB.storage.from('artes').createSignedUrl(a.path,3600);return data&&data.signedUrl}return URL.createObjectURL(await arteBlob(a))}
+async function urlArte(a){if(!a.partes){const {data}=await window.RP_SB.storage.from('artes').createSignedUrl(a.path,3600);if(data&&data.signedUrl)return data.signedUrl}return URL.createObjectURL(await arteBlob(a))}
 const nomeObs=p=>String((p&&p.obsCliente)||'').replace(/[\\/:*?"<>|\n\r\t]+/g,'-').replace(/\s+/g,' ').trim().slice(0,120);
 async function baixarArte(a,toast,nomeForcado){try{const sb=window.RP_SB;if(!sb)throw new Error('Disponível só no site do sistema');const data=await arteBlob(a);
  const nome=(nomeForcado||a.nome||a.path.split('/').pop()).replace(/[\\/:*?"<>|]+/g,'_');const url=URL.createObjectURL(data);const el=document.createElement('a');el.href=url;el.download=/\.(png|jpe?g|pdf)$/i.test(nome)?nome:nome+'.png';document.body.appendChild(el);el.click();setTimeout(()=>{URL.revokeObjectURL(url);el.remove()},4000);return true}
