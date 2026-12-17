@@ -7254,23 +7254,22 @@ function PcpFichaForm(D){const {p,fichas,materiais,db,toast,meuNome,onClose}=D;c
 
 /* ================= vendas do UpSeller (XML / planilha) → baixa no estoque pelo SKU ================= */
 /* regras de mapeamento automático do SKU do UpSeller (ex.: ignorar os 5 últimos caracteres) */
-const UP_TIPOS=[['fim','Ignorar os últimos caracteres'],['inicio','Ignorar os primeiros caracteres'],['depoisDe','Ignorar tudo depois do último…'],['antesDe','Ignorar tudo antes do primeiro…'],['texto','Remover o texto']];
+const UP_TIPOS=[['numeroFim','Ignorar o número no fim (ex.: TSF PRETO P 0001)'],['fim','Ignorar os últimos caracteres'],['inicio','Ignorar os primeiros caracteres'],['depoisDe','Ignorar tudo depois do último…'],['antesDe','Ignorar tudo antes do primeiro…'],['texto','Remover o texto']];
 function upAplicar(sku,r){const t=String(sku||'').trim();const n=Math.max(0,parseInt(r.n)||0);const x=String(r.texto||'');
+ if(r.tipo==='numeroFim'){const m=t.match(/^(.*?)[\s\-_.\/]+\d{1,8}$/);return m?m[1]:''}
  if(r.tipo==='fim')return n&&t.length>n?t.slice(0,-n):'';if(r.tipo==='inicio')return n&&t.length>n?t.slice(n):'';
  if(r.tipo==='depoisDe'){const i=x?t.lastIndexOf(x):-1;return i>0?t.slice(0,i):''}if(r.tipo==='antesDe'){const i=x?t.indexOf(x):-1;return i>=0&&i+x.length<t.length?t.slice(i+x.length):''}
  if(r.tipo==='texto')return x&&t.toUpperCase().includes(x.toUpperCase())?t.replace(new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'ig'),''):'';return''}
-const upRegraTxt=r=>r.tipo==='fim'?'Ignorar os '+r.n+' últimos caracteres':r.tipo==='inicio'?'Ignorar os '+r.n+' primeiros caracteres':r.tipo==='depoisDe'?'Ignorar depois do último "'+r.texto+'"':r.tipo==='antesDe'?'Ignorar antes do primeiro "'+r.texto+'"':'Remover "'+r.texto+'"';
+const upRegraTxt=r=>r.tipo==='numeroFim'?'Ignorar o número no fim':r.tipo==='fim'?'Ignorar os '+r.n+' últimos caracteres':r.tipo==='inicio'?'Ignorar os '+r.n+' primeiros caracteres':r.tipo==='depoisDe'?'Ignorar depois do último "'+r.texto+'"':r.tipo==='antesDe'?'Ignorar antes do primeiro "'+r.texto+'"':'Remover "'+r.texto+'"';
 // tenta cada regra sozinha (na ordem) e depois todas juntas, sempre com e sem espaços/traços nas pontas
 function upResolver(sku,porSku,regras){const d=porSku.get(skuN(sku));if(d)return{v:d,regra:null};const at=(regras||[]).filter(r=>r.ativo!==false);
  const limpa=x=>String(x||'').replace(/^[\s\-_.\/]+|[\s\-_.\/]+$/g,'');
  for(const r of at){const c=limpa(upAplicar(sku,r));if(c){const v=porSku.get(skuN(c));if(v)return{v,regra:upRegraTxt(r),base:c}}}
- if(at.length>1){let c=String(sku);for(const r of at){const y=upAplicar(c,r);if(y)c=limpa(y)}const v=porSku.get(skuN(c));if(v&&c!==sku)return{v,regra:'todas as regras',base:c}}
- // padrão do UpSeller: número no fim separado por espaço/traço (ex.: TSF PRETO P 0001 → TSF PRETO P), mesmo sem regra cadastrada
- const sn=String(sku).trim().match(/^(.*?)[\s\-_.\/]+\d{1,6}$/);if(sn){const v=porSku.get(skuN(sn[1]));if(v)return{v,regra:'número no fim ignorado',base:sn[1]}}return null}
+ if(at.length>1){let c=String(sku);for(const r of at){const y=upAplicar(c,r);if(y)c=limpa(y)}const v=porSku.get(skuN(c));if(v&&c!==sku)return{v,regra:'todas as regras',base:c}}return null}
 function LjUpseller(ctx){const {db,produtos,toast,meuNome,pode}=ctx;const imp=useCol(db,'lojaUpseller');const map=useCol(db,'lojaSkuMap');const cfgUp=useDoc(db,'lojaConfig/upseller');
  const [peds,setPeds]=useState([]);const [lendo,setLendo]=useState(false);const [s,setS]=useState(false);const [prog,setProg]=useState('');const [drag,setDrag]=useState(false);
- const [aba,setAba]=useState('importar');const [busca,setBusca]=useState('');const [ed,setEd]=useState(null);const [teste,setTeste]=useState('');
- const regras=(cfgUp.data&&cfgUp.data.regras)||[];const podeEd=pode('produtos');
+ const [aba,setAba]=useState('importar');const [busca,setBusca]=useState('');const [ed,setEd]=useState(null);const [edR,setEdR]=useState(null);const [teste,setTeste]=useState('');
+ const regras=cfgUp.data&&Array.isArray(cfgUp.data.regras)?cfgUp.data.regras:[{tipo:'numeroFim',ativo:true}];const podeEd=pode('produtos');
  const vars=useMemo(()=>ljTodasVars(pcpProdutosBase(produtos)),[produtos]);
  const porSkuProd=useMemo(()=>{const m=new Map();for(const v of vars)if(v.sku)m.set(skuN(v.sku),v);return m},[vars]);
  const porSku=useMemo(()=>{const m=new Map(porSkuProd);for(const x of map.rows){const v=vars.find(y=>y.prodId===x.prodId&&y.id===x.varId);if(v)m.set(skuN(x.sku),v)}return m},[porSkuProd,vars,map.rows]);
@@ -7302,14 +7301,22 @@ function LjUpseller(ctx){const {db,produtos,toast,meuNome,pode}=ctx;const imp=us
  return html`<div>
   <div className="tabs sm" style=${{marginBottom:10}}>${[['importar','Importar vendas'],['regras','⚙️ Mapeamento automático'+(regras.filter(r=>r.ativo!==false).length?' ('+regras.filter(r=>r.ativo!==false).length+')':'')],['mapas','Mapeamentos de SKU ('+map.rows.length+')']].map(([k,l])=>html`<button key=${k} className=${aba===k?'on':''} onClick=${()=>setAba(k)}>${l}</button>`)}</div>
   ${aba==='regras'&&html`<div className="card pad"><h2 style=${{marginTop:0}}>Mapeamento automático</h2>
-   <div className="sm mut" style=${{marginBottom:10}}>Quando o SKU do UpSeller não é igual ao nosso, o sistema tenta estas regras e liga sozinho ao SKU certo do sistema. Ex.: <code>TSF PRETO M-SHP01</code> com "Ignorar os 6 últimos caracteres" vira <code>TSF PRETO M</code>. Cada regra é testada sozinha e depois todas juntas.</div>
-   ${regras.map((r,k)=>html`<div key=${k} className="row" style=${{gap:8,marginBottom:6,flexWrap:'wrap'}}>
-    <input type="checkbox" title="Ativa" checked=${r.ativo!==false} disabled=${!podeEd} onChange=${e=>salvarRegras(regras.map((x,j)=>j===k?{...x,ativo:e.target.checked}:x))}/>
-    <select className="in" style=${{width:250}} disabled=${!podeEd} value=${r.tipo} onChange=${e=>salvarRegras(regras.map((x,j)=>j===k?{...x,tipo:e.target.value}:x))}>${UP_TIPOS.map(([v,l])=>html`<option key=${v} value=${v}>${l}</option>`)}</select>
-    ${['fim','inicio'].includes(r.tipo)?html`<input className="in tab" style=${{width:80}} inputMode="numeric" disabled=${!podeEd} value=${r.n||''} onChange=${e=>salvarRegras(regras.map((x,j)=>j===k?{...x,n:parseInt(e.target.value.replace(/\D/g,''))||0}:x))}/><span className="sm">caracteres</span>`
-     :html`<input className="in" style=${{width:120}} placeholder='ex.: - ou _' disabled=${!podeEd} value=${r.texto||''} onChange=${e=>salvarRegras(regras.map((x,j)=>j===k?{...x,texto:e.target.value}:x))}/>`}
-    ${podeEd&&html`<button className="btn sm" onClick=${()=>{if(k>0)salvarRegras(regras.map((x,j)=>j===k-1?regras[k]:j===k?regras[k-1]:x))}}>↑</button><button className="btn sm" onClick=${()=>salvarRegras(regras.filter((_,j)=>j!==k))}>Excluir</button>`}</div>`)}
-   ${podeEd&&html`<button className="btn" onClick=${()=>salvarRegras([...regras,{tipo:'fim',n:5,ativo:true}])}>+ Adicionar regra</button>`}
+   <div className="sm mut" style=${{marginBottom:10}}>Quando o SKU do UpSeller não é igual ao nosso, o sistema tenta estas regras e liga sozinho ao SKU certo do sistema. Ex.: <code>TSF PRETO P 0001</code> com "Ignorar o número no fim" (ou "Ignorar os 5 últimos caracteres") vira <code>TSF PRETO P</code>. Cada regra é testada sozinha e depois todas juntas.</div>
+   ${!regras.length&&html`<div className="mut sm" style=${{marginBottom:8}}>Nenhuma regra. Adicione uma abaixo.</div>`}
+   ${regras.map((r,k)=>html`<div key=${k} className="row between" style=${{gap:8,padding:'8px 0',borderBottom:'1px solid var(--line)',flexWrap:'wrap'}}>
+    <label className="row" style=${{gap:8}}><input type="checkbox" title="Ativa" checked=${r.ativo!==false} disabled=${!podeEd} onChange=${e=>salvarRegras(regras.map((x,j)=>j===k?{...x,ativo:e.target.checked}:x))}/><span><b>${k+1}.</b> ${upRegraTxt(r)}${r.ativo===false?html` <span className="badge">desligada</span>`:''}</span></label>
+    ${podeEd&&html`<div className="row" style=${{gap:6}}><button className="btn sm" onClick=${()=>setEdR({...r,k})}>✏️ Editar</button>${k>0&&html`<button className="btn sm" title="Subir" onClick=${()=>salvarRegras(regras.map((x,j)=>j===k-1?regras[k]:j===k?regras[k-1]:x))}>↑</button>`}<button className="btn sm" onClick=${()=>{if(confirm('Excluir a regra "'+upRegraTxt(r)+'"?'))salvarRegras(regras.filter((_,j)=>j!==k))}}>Excluir</button></div>`}</div>`)}
+   ${podeEd&&html`<button className="btn" style=${{marginTop:8}} onClick=${()=>setEdR({tipo:'fim',n:5,texto:'',ativo:true,k:-1})}>+ Adicionar regra</button>`}
+   ${edR&&(()=>{const ex=teste.trim()||'TSF PRETO P 0001';const res=upAplicar(ex,edR);const fim=res?res.replace(/^[\s\-_.\/]+|[\s\-_.\/]+$/g,''):'';const v=fim?porSku.get(skuN(fim)):null;
+    return html`<${Modal} title=${edR.k<0?'Nova regra de mapeamento':'Editar regra '+(edR.k+1)} onClose=${()=>setEdR(null)}>
+     <${F} l="O que fazer com o SKU do UpSeller"><select className="in" value=${edR.tipo} onChange=${e=>setEdR({...edR,tipo:e.target.value})}>${UP_TIPOS.map(([v2,l])=>html`<option key=${v2} value=${v2}>${l}</option>`)}</select><//>
+     ${['fim','inicio'].includes(edR.tipo)&&html`<${F} l="Quantidade de caracteres"><input className="in tab" inputMode="numeric" value=${edR.n||''} onInput=${e=>setEdR({...edR,n:parseInt(e.target.value.replace(/\D/g,''))||0})}/><//>`}
+     ${['depoisDe','antesDe','texto'].includes(edR.tipo)&&html`<${F} l=${edR.tipo==='texto'?'Texto a remover':'Separador (ex.: - ou _ ou espaço)'}><input className="in" value=${edR.texto||''} onInput=${e=>setEdR({...edR,texto:e.target.value})}/><//>`}
+     <${F} l="Exemplo de SKU do UpSeller"><input className="in" value=${teste} placeholder="TSF PRETO P 0001" onInput=${e=>setTeste(e.target.value)}/><//>
+     <div className="card pad" style=${{background:'var(--soft)'}}><code>${ex}</code> → <code>${fim||'(regra não se aplica)'}</code> ${fim&&(v?html`<span style=${{color:'var(--ok)'}}>✓ ${v.p.nome} · ${ljNomeVar(v)}</span>`:html`<span style=${{color:'var(--warn)'}}>não existe esse SKU no sistema</span>`)}</div>
+     <label className="row" style=${{marginTop:8}}><input type="checkbox" checked=${edR.ativo!==false} onChange=${e=>setEdR({...edR,ativo:e.target.checked})}/>Regra ligada</label>
+     <div className="row" style=${{justifyContent:'flex-end',marginTop:10}}><button className="btn" onClick=${()=>setEdR(null)}>Cancelar</button><button className="btn p" onClick=${async()=>{const {k,...r}=edR;if(['fim','inicio'].includes(r.tipo)&&!(r.n>0))return toast('Informe a quantidade de caracteres',1);if(['depoisDe','antesDe','texto'].includes(r.tipo)&&!r.texto)return toast('Informe o texto',1);
+      await salvarRegras(k<0?[...regras,r]:regras.map((x,j)=>j===k?r:x));setEdR(null)}}>Salvar regra</button></div><//>`})()}
    <div className="card pad" style=${{background:'var(--soft)',marginTop:12}}><b>Testar</b><div className="row" style=${{gap:8,marginTop:6,flexWrap:'wrap'}}><input className="in" style=${{width:280}} placeholder="Cole um SKU do UpSeller" value=${teste} onInput=${e=>setTeste(e.target.value)}/>
     ${teste.trim()&&(rTeste?html`<span>→ <b>${rTeste.v.p.nome} · ${ljNomeVar(rTeste.v)}</b> <span className="mut sm">(${rTeste.v.sku||'sem SKU'}${rTeste.regra?' · '+rTeste.regra:' · direto/mapeado'})</span></span>`:html`<span style=${{color:'var(--warn)'}}>não encontrou nenhum SKU do sistema</span>`)}</div></div></div>`}
   ${aba==='mapas'&&html`<div className="card pad"><div className="row between" style=${{flexWrap:'wrap',gap:8}}><input className="in" style=${{maxWidth:320}} placeholder="Buscar SKU ou produto" value=${busca} onInput=${e=>setBusca(e.target.value)}/>${podeEd&&html`<button className="btn p" onClick=${()=>setEd({sku:'',key:''})}>+ Adicionar mapeamento</button>`}</div>
