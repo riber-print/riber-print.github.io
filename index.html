@@ -7264,7 +7264,9 @@ const upRegraTxt=r=>r.tipo==='fim'?'Ignorar os '+r.n+' últimos caracteres':r.ti
 function upResolver(sku,porSku,regras){const d=porSku.get(skuN(sku));if(d)return{v:d,regra:null};const at=(regras||[]).filter(r=>r.ativo!==false);
  const limpa=x=>String(x||'').replace(/^[\s\-_.\/]+|[\s\-_.\/]+$/g,'');
  for(const r of at){const c=limpa(upAplicar(sku,r));if(c){const v=porSku.get(skuN(c));if(v)return{v,regra:upRegraTxt(r),base:c}}}
- if(at.length>1){let c=String(sku);for(const r of at){const y=upAplicar(c,r);if(y)c=limpa(y)}const v=porSku.get(skuN(c));if(v&&c!==sku)return{v,regra:'todas as regras',base:c}}return null}
+ if(at.length>1){let c=String(sku);for(const r of at){const y=upAplicar(c,r);if(y)c=limpa(y)}const v=porSku.get(skuN(c));if(v&&c!==sku)return{v,regra:'todas as regras',base:c}}
+ // padrão do UpSeller: número no fim separado por espaço/traço (ex.: TSF PRETO P 0001 → TSF PRETO P), mesmo sem regra cadastrada
+ const sn=String(sku).trim().match(/^(.*?)[\s\-_.\/]+\d{1,6}$/);if(sn){const v=porSku.get(skuN(sn[1]));if(v)return{v,regra:'número no fim ignorado',base:sn[1]}}return null}
 function LjUpseller(ctx){const {db,produtos,toast,meuNome,pode}=ctx;const imp=useCol(db,'lojaUpseller');const map=useCol(db,'lojaSkuMap');const cfgUp=useDoc(db,'lojaConfig/upseller');
  const [peds,setPeds]=useState([]);const [lendo,setLendo]=useState(false);const [s,setS]=useState(false);const [prog,setProg]=useState('');const [drag,setDrag]=useState(false);
  const [aba,setAba]=useState('importar');const [busca,setBusca]=useState('');const [ed,setEd]=useState(null);const [teste,setTeste]=useState('');
