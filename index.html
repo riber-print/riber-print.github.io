@@ -6590,7 +6590,7 @@ function LojaVirtual(ctx){const {db,toast,pode,meuNome}=ctx;
  const kp={hoje:sum(pagos.filter(p=>diaSP(p.pagoEm||p.criadoEm)===hoje),p=>p.total),mes:sum(pagos.filter(p=>diaSP(p.pagoEm||p.criadoEm).slice(0,7)===mes),p=>p.total),
   separar:pedidos.filter(p=>p.status==='confirmado').length,retirar:pedidos.filter(p=>p.status==='separado').length,enviar:pedidos.filter(p=>p.status==='separado'&&p.entrega==='envio').length,aguard:pedidos.filter(p=>p.status==='aguardando_pagamento').length,
   pecas:sum(produtos.filter(p=>p.ativo!==false),ljEstoque),zerados:produtos.filter(p=>p.ativo!==false&&ljEstoque(p)===0).length};
- const abas=[['pedidos','Pedidos'+(kp.separar+kp.retirar?' ('+(kp.separar+kp.retirar)+')':'')],['produtos','Produtos ('+produtos.length+')'],['estoque','Estoque'],['separacao','📦 Separação e expedição (todos)'],['pcp','🏭 PCP / Produção'],['upseller','Vendas UpSeller'],['leitor','Leitor QR'],['etiquetas','Etiquetas'],['clientes','Clientes ('+cli.rows.length+')'],['config','Loja e link']];
+ const abas=[['pedidos','Pedidos'+(kp.separar+kp.retirar?' ('+(kp.separar+kp.retirar)+')':'')],['produtos','Produtos ('+produtos.length+')'],['estoque','Estoque'],['separacao','📦 Separação e expedição (todos)'],['pcp','🏭 PCP / Produção'],['upseller','Vendas UpSeller'],['upestoque','📥 Estoque UpSeller'],['leitor','Leitor QR'],['etiquetas','Etiquetas'],['clientes','Clientes ('+cli.rows.length+')'],['config','Loja e link']];
  return html`<div className="lj">
   <div className="row between" style=${{marginBottom:14}}><div><h1>Loja virtual</h1><div className="sub">Produtos com variações, promoções, atacado e personalização com arte · estoque em tempo real · pagamento pelo site · retirada ou envio pelo Melhor Envio</div></div>
    <div className="row"><button className="btn" onClick=${()=>{navigator.clipboard&&navigator.clipboard.writeText(LOJA_URL);toast('Link da loja copiado')}}>Copiar link</button><a className="btn" href=${LOJA_URL} target="_blank" rel="noopener">Abrir loja</a>${pode('produtos')&&html`<button className="btn p" onClick=${()=>setForm({})}><${Ic} n="plus"/>Novo produto</button>`}</div></div>
@@ -6608,6 +6608,7 @@ function LojaVirtual(ctx){const {db,toast,pode,meuNome}=ctx;
   ${aba==='separacao'&&html`<${LjSeparacao} ...${ctx} produtos=${produtos} lojaPed=${pedidos}/>`}
   ${aba==='pcp'&&html`<${LjPcp} ...${ctx} produtos=${produtos} lojaPedidos=${pedidos}/>`}
   ${aba==='upseller'&&html`<${LjUpseller} ...${ctx} produtos=${produtos}/>`}
+  ${aba==='upestoque'&&html`<${LjUpEstoque} ...${ctx} produtos=${produtos}/>`}
   ${aba==='leitor'&&html`<${LjLeitor} ...${ctx} produtos=${produtos} pedidos=${pedidos}/>`}
   ${aba==='etiquetas'&&html`<${LjEtiquetas} ...${ctx} produtos=${produtos}/>`}
   ${aba==='clientes'&&html`<${LjClientes} ...${ctx} clientes=${cli.rows} pedidos=${pedidos}/>`}
@@ -8087,6 +8088,125 @@ function LjProdutoForm({p,produtos,onClose,toast,meuNome,db}){const novo=!p.id;c
   <div className="row between" style=${{marginTop:18}}><div>${!novo&&html`<button className="btn d" onClick=${excluir}><${Ic} n="trash"/>Excluir</button>`}</div><div className="row"><button className="btn" onClick=${onClose}>Cancelar</button><button className="btn p" disabled=${s||subindo>0} onClick=${salvar}>${s?'Salvando…':'Salvar produto'}</button></div></div><//>`}
 
 /* ---------- estoque ---------- */
+/* ================= estoque atual exportado do UpSeller (XML / planilha) → acerta o estoque da loja pelo SKU ================= */
+const upNz=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const upQtd=x=>{let s=String(x??'').replace(/\s/g,'');if(!s)return null;if(/^-?\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');else if(s.includes(',')){s=s.replace(/\./g,'').replace(',','.')}const n=Number(s);return isFinite(n)?Math.round(n):null};
+/* qualquer XML: planilha XML do Excel (Row/Cell/Data) ou registros com uma tag de SKU */
+function upTabelaXml(txt){const d=new DOMParser().parseFromString(txt,'application/xml');if(d.getElementsByTagName('parsererror').length)throw new Error('XML inválido');
+ const loc=e=>e.localName||e.tagName;const rowsX=[...d.getElementsByTagNameNS('*','Row')].filter(r=>loc(r)==='Row');
+ if(rowsX.length){const L=rowsX.map(r=>{const o=[];let c=0;for(const cel of [...r.children].filter(x=>loc(x)==='Cell')){const ix=cel.getAttribute('ss:Index')||cel.getAttributeNS('urn:schemas-microsoft-com:office:spreadsheet','Index');if(ix)c=Number(ix)-1;o[c]=cel.textContent.trim();c++}return Array.from(o,x=>x??'')});return{linhas:L}}
+ const folhas=[...d.getElementsByTagName('*')].filter(e=>!e.children.length);
+ const skus=folhas.filter(e=>/sku/i.test(loc(e))&&e.textContent.trim());const comAttr=[...d.getElementsByTagName('*')].filter(e=>[...e.attributes].some(a=>/sku/i.test(a.name)));
+ const pais=[...new Set([...skus.map(e=>e.parentElement),...comAttr])].filter(Boolean);if(!pais.length)throw new Error('Não achei nenhuma tag de SKU nesse XML');
+ const regs=pais.map(p=>{const o={};for(const a of p.attributes)o[a.name]=a.value;for(const c of p.children)if(!c.children.length)o[loc(c)]=c.textContent.trim();
+  // grupos aninhados (ex.: <estoque><disponivel>…</disponivel></estoque>) entram como "pai.filho"
+  for(const c of p.children)if(c.children.length&&!/sku/i.test(loc(c)))for(const g of c.children)if(!g.children.length)o[loc(c)+'.'+loc(g)]=g.textContent.trim();return o});
+ const cab=[];for(const r of regs)for(const k in r)if(!cab.includes(k))cab.push(k);return{cab,regs}}
+async function lerEstoqueArquivo(fl){const n=fl.name.toLowerCase();const tabs=[];
+ const deLinhas=L=>{let hi=-1;for(let i=0;i<Math.min(L.length,20);i++)if(L[i].some(c=>/sku/.test(upNz(c)))){hi=i;break}if(hi<0)throw new Error('Não achei a coluna de SKU em "'+fl.name+'"');
+  const cab=L[hi].map((c,i)=>String(c||'').trim()||('Coluna '+(i+1)));return{cab,regs:L.slice(hi+1).filter(r=>r.some(x=>String(x).trim())).map(r=>Object.fromEntries(cab.map((c,i)=>[c,String(r[i]??'').trim()])))}};
+ const deXml=txt=>{const t=upTabelaXml(txt);return t.linhas?deLinhas(t.linhas):t};
+ if(n.endsWith('.zip')){for(const x of await unzipTextos(await fl.arrayBuffer(),/\.(xml)$/i))tabs.push(deXml(x.texto))}
+ else if(n.endsWith('.xml'))tabs.push(deXml(await fl.text()));
+ else if(/\.(csv|txt)$/.test(n))tabs.push(deLinhas(lerLinhasCsv(await fl.text())));
+ else{const buf=await fl.arrayBuffer();const u=new Uint8Array(buf);
+  if(u[0]===0x50&&u[1]===0x4b)tabs.push(deLinhas(await lerLinhasXlsx(buf)));
+  else if(u[0]===0x3c||(u[0]===0xef&&u[3]===0x3c))tabs.push(deXml(new TextDecoder().decode(buf))); // .xls que na verdade é XML
+  else{const X=await carregarXls();const wb=X.read(buf,{type:'array'});tabs.push(deLinhas(X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''})))}}
+ const cab=[];const regs=[];for(const t of tabs){for(const c of t.cab)if(!cab.includes(c))cab.push(c);regs.push(...t.regs)}return{cab,regs}}
+function upColunaSku(cab){const H=cab.map(upNz);const ach=(...rs)=>{for(const r of rs){const i=H.findIndex(h=>r.test(h));if(i>=0)return cab[i]}return''};
+ return ach(/sku.*(armaz|estoq|mercad)/,/sku.*varia|varia.*sku/,/^sku$/,/sku(?!.*(plataf|anunc|loja|pai|parent))/,/sku/)}
+function upColunaQtd(cab){const H=cab.map(upNz);const ruim=/min|alert|seguran|transit|bloq|reserv|pedido|custo|preco|valor|price|cost|peso|dia|giro/;const ach=(...rs)=>{for(const r of rs){const i=H.findIndex(h=>r.test(h)&&!ruim.test(h.replace(r,'')));if(i>=0)return cab[i]}return''};
+ return ach(/dispon|available/,/estoque (atual|fisico|real)|on ?hand|current/,/^(estoque|stock|quantidade|qtd|qtde|qty|quantity|saldo)$/,/estoque total|total stock|^total$/,/estoque|stock|saldo|quant|qtd|qty/)}
+
+function LjUpEstoque(ctx){const {db,produtos,toast,meuNome,pode}=ctx;const map=useCol(db,'lojaSkuMap');const cfgUp=useDoc(db,'lojaConfig/upseller');const hist=useCol(db,'lojaUpEstoque');
+ const [arq,setArq]=useState(null);const [cS,setCS]=useState('');const [cQ,setCQ]=useState('');const [dup,setDup]=useState('somar');const [zerar,setZerar]=useState(false);
+ const [filtro,setFiltro]=useState('dif');const [sel,setSel]=useState(null);const [busca,setBusca]=useState('');const [lendo,setLendo]=useState(false);const [drag,setDrag]=useState(false);const [s,setS]=useState(false);const [prog,setProg]=useState('');const [verHist,setVerHist]=useState(null);
+ const podeEd=pode('produtos')||pode('estoque');
+ const regras=cfgUp.data&&Array.isArray(cfgUp.data.regras)?cfgUp.data.regras:[{tipo:'numeroFim',ativo:true}];
+ const vars=useMemo(()=>ljTodasVars(pcpProdutosBase(produtos)),[produtos]);
+ const raw=v=>{const x=((v.p&&v.p.variantes)||[]).find(y=>y.id===v.id);return Number(x?.estoque)||0};
+ const porSku=useMemo(()=>{const m=new Map();for(const v of vars)if(v.sku)m.set(skuN(v.sku),v);for(const x of map.rows){const v=vars.find(y=>y.prodId===x.prodId&&y.id===x.varId);if(v)m.set(skuN(x.sku),v)}return m},[vars,map.rows]);
+ const ler=async files=>{setLendo(true);try{let cab=[],regs=[],nomes=[];for(const fl of files){if(!/\.(xml|zip|xlsx|xls|xlsm|csv|txt)$/i.test(fl.name)){toast('"'+fl.name+'" não é XML nem planilha',1);continue}
+    const t=await lerEstoqueArquivo(fl);for(const c of t.cab)if(!cab.includes(c))cab.push(c);regs.push(...t.regs);nomes.push(fl.name)}
+   if(!regs.length){toast('Não encontrei linhas de estoque nesse arquivo',1);setLendo(false);return}
+   const s1=upColunaSku(cab),q1=upColunaQtd(cab);setArq({nome:nomes.join(', '),cab,regs});setCS(s1);setCQ(q1);setSel(null);setFiltro('dif');
+   if(!q1)toast('Escolha qual coluna tem a quantidade em estoque',1)}catch(e){toast(e.message,1)}setLendo(false)};
+ // 1) soma por SKU do UpSeller  2) liga ao SKU do sistema  3) junta por variação
+ const calc=useMemo(()=>{if(!arq||!cS||!cQ)return null;const porUp=new Map();let semQtd=0;
+  for(const r of arq.regs){const sku=String(r[cS]||'').trim();if(!sku)continue;const q=upQtd(r[cQ]);if(q==null){semQtd++;continue}const k=skuN(sku);const o=porUp.get(k)||{sku,q:0,n:0};o.q+=q;o.n++;porUp.set(k,o)}
+  const porVar=new Map();const semLig=[];
+  for(const o of porUp.values()){const r=upResolver(o.sku,porSku,regras);if(!r){semLig.push(o);continue}const v=r.v;const k=v.prodId+'|'+v.id;const g=porVar.get(k)||{k,v,ups:[],regra:null};g.ups.push(o);if(r.regra)g.regra=r.regra;porVar.set(k,g)}
+  const L=[...porVar.values()].map(g=>{const qs=g.ups.map(u=>u.q);const up=Math.max(0,g.ups.length>1&&dup==='maior'?Math.max(...qs):sum(qs,x=>x));const at=raw(g.v);return{...g,up,at,dif:up-at,dupSku:g.ups.length>1}});
+  const noArq=new Set(L.map(x=>x.k));const fora=vars.filter(v=>v.ativo!==false&&v.p.ativo!==false&&!noArq.has(v.prodId+'|'+v.id)&&raw(v)!==0).map(v=>({k:v.prodId+'|'+v.id,v,ups:[],up:0,at:raw(v),dif:-raw(v),fora:true}));
+  return{L,semLig:semLig.sort((a,b)=>a.sku.localeCompare(b.sku)),fora,semQtd,linhas:porUp.size,rep:[...porUp.values()].filter(o=>o.n>1).length}},[arq,cS,cQ,dup,porSku,regras,vars]);
+ const todosL=calc?[...calc.L,...(zerar?calc.fora:[])]:[];
+ const selAt=sel||Object.fromEntries(todosL.filter(x=>x.dif!==0).map(x=>[x.k,1]));
+ const nome=x=>x.v.p.nome+' · '+(ljNomeVar(x.v)||'—');
+ const vis=todosL.filter(x=>(filtro==='todos'||(filtro==='dif'&&x.dif!==0)||(filtro==='igual'&&x.dif===0))&&(!busca||upNz(nome(x)+' '+(x.v.sku||'')+' '+x.ups.map(u=>u.sku).join(' ')).includes(upNz(busca))))
+  .sort((a,b)=>Math.abs(b.dif)-Math.abs(a.dif)||a.v.p.nome.localeCompare(b.v.p.nome));
+ const escolhidos=todosL.filter(x=>selAt[x.k]&&x.dif!==0);
+ const mapear=async(sku,key)=>{const v=vars.find(x=>x.prodId+'|'+x.id===key);if(!v)return;await db.doc('lojaSkuMap/'+skuId(sku)).set({sku:String(sku).trim(),prodId:v.prodId,varId:v.id,em:new Date().toISOString(),por:meuNome||''});toast('SKU '+sku+' ligado a '+v.p.nome+' '+ljNomeVar(v))};
+ const aplicar=async()=>{const L=escolhidos;if(!L.length)return toast('Nenhuma variação selecionada com diferença',1);
+  const ent=sum(L.filter(x=>x.dif>0),x=>x.dif),sai=-sum(L.filter(x=>x.dif<0),x=>x.dif);
+  if(!confirm('Atualizar o estoque de '+L.length+' variação(ões) para a quantidade do UpSeller?\n\n+'+ent+' peças / −'+sai+' peças\n\nFica registrado nas movimentações como "contagem" e dá para desfazer no histórico.'))return;
+  setS(true);const id='ue'+uid();const ag=new Date().toISOString();const itens=[];const er=[];let n=0;
+  const um=async x=>{try{const saldo=await pcpMovLoja(x.v.prodId,x.v.id,x.up,'contagem','Estoque do UpSeller'+(x.fora?' (não veio no arquivo: zerado)':''),'upseller-estoque:'+id,meuNome||'',false);itens.push({prodId:x.v.prodId,varId:x.v.id,sku:x.v.sku||'',nome:x.v.p.nome,variacao:ljNomeVar(x.v),skusUp:x.ups.map(u=>u.sku),antes:x.at,depois:saldo})}
+   catch(e){er.push((x.v.sku||nome(x))+': '+ljErr(e))}n++;setProg(n+'/'+L.length)};
+  for(let i=0;i<L.length;i+=4)await Promise.all(L.slice(i,i+4).map(um));
+  try{await db.doc('lojaUpEstoque/'+id).set({em:ag,por:meuNome||'',arquivo:arq.nome,colSku:cS,colQtd:cQ,duplicados:dup,zerouFora:zerar,itens,n:itens.length,entrada:sum(itens.filter(i=>i.depois>i.antes),i=>i.depois-i.antes),saida:sum(itens.filter(i=>i.depois<i.antes),i=>i.antes-i.depois),erros:er})}catch(e){er.push('histórico: '+e.message)}
+  setS(false);setProg('');setSel(null);toast(itens.length+' variação(ões) atualizadas'+(er.length?' · '+er.length+' erro(s): '+er[0]:''),er.length?1:0);if(!er.length)setArq(null)};
+ const desfazer=async h=>{if(h.desfeitoEm)return;const at=new Map(vars.map(v=>[v.prodId+'|'+v.id,v]));const ok=[],pul=[];for(const i of h.itens||[]){const v=at.get(i.prodId+'|'+i.varId);if(v&&raw(v)===i.depois)ok.push({i,v});else pul.push(i)}
+  if(!confirm('Desfazer a atualização de '+dhBR(h.em)+'?\n\n'+ok.length+' variação(ões) voltam para o estoque de antes.'+(pul.length?'\n'+pul.length+' já mudaram depois (vendas, entradas) e ficam como estão.':'')))return;setS(true);const er=[];
+  for(const {i,v} of ok){try{await pcpMovLoja(v.prodId,v.id,i.antes,'contagem','Desfeita a atualização do estoque do UpSeller','upseller-estoque-desf:'+h.id,meuNome||'',false)}catch(e){er.push((i.sku||i.nome)+': '+ljErr(e))}}
+  await db.doc('lojaUpEstoque/'+h.id).update({desfeitoEm:new Date().toISOString(),desfeitoPor:meuNome||'',desfeitoN:ok.length-er.length});setS(false);setVerHist(null);toast((ok.length-er.length)+' variação(ões) voltaram'+(pul.length?' · '+pul.length+' mantidas (mudaram depois)':'')+(er.length?' · '+er.length+' erro(s)':''),er.length?1:0)};
+ const varOpts=html`${vars.map(v=>html`<option key=${v.prodId+v.id} value=${v.prodId+'|'+v.id}>${v.p.nome} · ${ljNomeVar(v)}${v.sku?' ('+v.sku+')':''}</option>`)}`;
+ const H=[...hist.rows].sort((a,b)=>String(b.em).localeCompare(String(a.em)));
+ const tag=d=>html`<b style=${{color:d>0?'var(--ok)':d<0?'var(--red2)':''}}>${d>0?'+':''}${d}</b>`;
+ return html`<div>
+  <div className="row between" style=${{marginBottom:10,flexWrap:'wrap',gap:8}}><div className="sub">Exporte o estoque atual no UpSeller (XML ou planilha) e jogue aqui: o sistema liga cada SKU ao produto pelo mesmo mapeamento das Vendas UpSeller, mostra a diferença e, ao confirmar, deixa o estoque da loja igual ao do UpSeller.</div></div>
+  ${!arq&&html`<label className=${'card pad'+(drag?' hov':'')} style=${{display:'block',textAlign:'center',cursor:'pointer',border:'2px dashed '+(drag?'var(--info)':'var(--line)'),padding:28,marginBottom:12}}
+    onDragOver=${e=>{e.preventDefault();setDrag(true)}} onDragLeave=${()=>setDrag(false)} onDrop=${e=>{e.preventDefault();setDrag(false);ler([...e.dataTransfer.files])}}>
+   <div style=${{fontSize:30}}>📥</div><b>${lendo?'Lendo arquivo…':'Clique ou arraste aqui o estoque exportado do UpSeller'}</b><div className="sm mut">.xml · .zip · .xlsx · .xls · .csv</div>
+   <input type="file" multiple accept=".xml,.zip,.xlsx,.xls,.xlsm,.csv,.txt" style=${{display:'none'}} onChange=${e=>{ler([...e.target.files]);e.target.value=''}}/></label>`}
+  ${arq&&html`<div className="card pad" style=${{marginBottom:10}}>
+   <div className="row between" style=${{flexWrap:'wrap',gap:8,marginBottom:8}}><div><b>📄 ${arq.nome}</b> <span className="sm mut">· ${arq.regs.length} linha(s)</span></div><button className="btn sm" onClick=${()=>{setArq(null);setSel(null)}}>Trocar arquivo</button></div>
+   <div className="grid g3"><${F} l="Coluna do SKU"><select className="in" value=${cS} onChange=${e=>{setCS(e.target.value);setSel(null)}}><option value="">— escolha —</option>${arq.cab.map(c=>html`<option key=${c} value=${c}>${c}</option>`)}</select><//>
+    <${F} l="Coluna da quantidade em estoque" hint="Use o estoque disponível (o que pode ser vendido)"><select className="in" value=${cQ} onChange=${e=>{setCQ(e.target.value);setSel(null)}}><option value="">— escolha —</option>${arq.cab.map(c=>html`<option key=${c} value=${c}>${c}${arq.regs[0]&&arq.regs[0][c]!==''?' (ex.: '+String(arq.regs[0][c]).slice(0,14)+')':''}</option>`)}</select><//>
+    <${F} l="Vários SKUs do UpSeller na mesma variação" hint="Ex.: TSF PRETO P 0001 e TSF PRETO P 0002"><select className="in" value=${dup} onChange=${e=>{setDup(e.target.value);setSel(null)}}><option value="somar">Somar as quantidades</option><option value="maior">Usar a maior (mesmo estoque em vários anúncios)</option></select><//></div>
+   ${calc&&calc.rep>0&&html`<div className="sm mut">${calc.rep} SKU(s) aparecem em mais de uma linha (ex.: vários armazéns): as quantidades foram somadas.</div>`}
+   ${calc&&calc.semQtd>0&&html`<div className="sm" style=${{color:'var(--warn)'}}>${calc.semQtd} linha(s) sem número na coluna de quantidade foram ignoradas.</div>`}</div>`}
+  ${arq&&!calc&&html`<div className="card pad mut" style=${{textAlign:'center'}}>Escolha a coluna do SKU e a da quantidade.</div>`}
+  ${calc&&html`<div>
+   <div className="grid g4" style=${{marginBottom:10}}>
+    <div className="card kpi"><div className="t">Variações ligadas</div><div className="v">${calc.L.length}</div><div className="sm mut">${calc.linhas} SKU(s) no arquivo</div></div>
+    <div className="card kpi"><div className="t">Com diferença</div><div className="v" style=${{color:todosL.filter(x=>x.dif).length?'#f47230':''}}>${todosL.filter(x=>x.dif).length}</div><div className="sm mut">+${num(sum(todosL.filter(x=>x.dif>0),x=>x.dif),0)} / −${num(-sum(todosL.filter(x=>x.dif<0),x=>x.dif),0)} peças</div></div>
+    <div className="card kpi"><div className="t">SKUs sem ligação</div><div className="v" style=${{color:calc.semLig.length?'var(--warn)':''}}>${calc.semLig.length}</div><div className="sm mut">ligue abaixo</div></div>
+    <div className="card kpi"><div className="t">Peças: sistema → UpSeller</div><div className="v" style=${{fontSize:18}}>${num(sum(todosL,x=>x.at),0)} → ${num(sum(todosL,x=>x.up),0)}</div></div></div>
+   ${calc.fora.length>0&&html`<label className="card pad row" style=${{gap:8,marginBottom:10,borderColor:zerar?'var(--red2)':''}}><input type="checkbox" checked=${zerar} onChange=${e=>{setZerar(e.target.checked);setSel(null)}}/><span><b>Zerar também ${calc.fora.length} variação(ões) com estoque no sistema que não vieram no arquivo</b> <span className="sm mut">(${num(sum(calc.fora,x=>x.at),0)} peças). Deixe desmarcado se o arquivo do UpSeller não tem todos os produtos.</span></span></label>`}
+   ${calc.semLig.length>0&&html`<div className="card pad" style=${{marginBottom:10,borderColor:'var(--warn)'}}><b>SKUs do UpSeller sem produto no sistema (${calc.semLig.length})</b><div className="sm mut" style=${{marginBottom:6}}>Ligue cada um a uma variação uma vez só (vale também para as Vendas UpSeller). Os que não forem ligados ficam de fora.</div>
+    <div className="scroll" style=${{maxHeight:260}}><table><tbody>${calc.semLig.map(o=>html`<tr key=${o.sku}><td className="tab sm">${o.sku}</td><td className="r">${o.q}</td><td>${podeEd?html`<select className="in" value="" onChange=${e=>e.target.value&&mapear(o.sku,e.target.value)}><option value="">Ligar a…</option>${varOpts}</select>`:html`<span className="mut sm">sem permissão</span>`}</td></tr>`)}</tbody></table></div></div>`}
+   <div className="card pad row between" style=${{marginBottom:10,flexWrap:'wrap',gap:8,position:'sticky',top:0,zIndex:2}}>
+    <div className="row" style=${{gap:8,flexWrap:'wrap'}}><div className="tabs sm">${[['dif','Com diferença'],['igual','Iguais'],['todos','Todas']].map(([k,l])=>html`<button key=${k} className=${filtro===k?'on':''} onClick=${()=>setFiltro(k)}>${l}</button>`)}</div>
+     <input className="in" style=${{width:220}} placeholder="Buscar produto ou SKU" value=${busca} onInput=${e=>setBusca(e.target.value)}/></div>
+    <div className="row" style=${{gap:8}}><span className="sm"><b>${escolhidos.length}</b> selecionada(s)${prog?' · '+prog:''}</span>${podeEd&&html`<button className="btn p" disabled=${s||!escolhidos.length} onClick=${aplicar}>${s?'Atualizando…':'✓ Atualizar estoque'}</button>`}</div></div>
+   ${!vis.length?html`<div className="card pad mut" style=${{textAlign:'center'}}>${filtro==='dif'?'Nenhuma diferença: o estoque do sistema já está igual ao do UpSeller.':'Nada nesse filtro.'}</div>`:html`<div className="card scroll"><table><thead><tr>
+     <th style=${{width:30}}><input type="checkbox" checked=${vis.filter(x=>x.dif).every(x=>selAt[x.k])&&vis.some(x=>x.dif)} onChange=${e=>{const b={...selAt};for(const x of vis)if(x.dif)b[x.k]=e.target.checked?1:0;setSel(b)}}/></th>
+     <th>Produto · variação</th><th>SKU sistema</th><th>SKU UpSeller</th><th className="r">Sistema</th><th className="r">UpSeller</th><th className="r">Diferença</th></tr></thead><tbody>
+    ${vis.map(x=>html`<tr key=${x.k} className="hov" onClick=${()=>x.dif&&setSel({...selAt,[x.k]:selAt[x.k]?0:1})}>
+     <td>${x.dif!==0&&html`<input type="checkbox" checked=${!!selAt[x.k]} onClick=${e=>e.stopPropagation()} onChange=${()=>setSel({...selAt,[x.k]:selAt[x.k]?0:1})}/>`}</td>
+     <td><b>${x.v.p.nome}</b> <span className="sm">${ljNomeVar(x.v)}</span>${x.fora&&html` <span className="badge b-red">não veio no arquivo</span>`}${x.dupSku&&html` <span className="badge b-warn" title=${x.ups.map(u=>u.sku+': '+u.q).join(' · ')}>${x.ups.length} SKUs</span>`}</td>
+     <td className="tab sm">${x.v.sku||'—'}</td><td className="tab sm">${x.ups.map(u=>u.sku).join(', ')||'—'}${x.regra&&html`<div className="mut" style=${{fontSize:11}}>auto: ${x.regra}</div>`}</td>
+     <td className="r">${x.at}</td><td className="r b">${x.up}</td><td className="r">${x.dif?tag(x.dif):html`<span className="mut">=</span>`}</td></tr>`)}</tbody></table></div>`}</div>`}
+  <div className="card pad" style=${{marginTop:14}}><h2 style=${{marginTop:0}}>Histórico de atualizações</h2>
+   ${!H.length?html`<div className="mut sm">Nenhuma atualização ainda.</div>`:html`<div className="scroll"><table><thead><tr><th>Quando</th><th>Quem</th><th>Arquivo</th><th className="r">Variações</th><th className="r">Entrou</th><th className="r">Saiu</th><th></th></tr></thead><tbody>
+    ${H.slice(0,50).map(h=>html`<tr key=${h.id}><td className="nw sm">${dhBR(h.em)}</td><td className="sm">${h.por}</td><td className="sm">${h.arquivo}${h.desfeitoEm&&html` <span className="badge">desfeita ${dhBR(h.desfeitoEm)}</span>`}</td><td className="r">${h.n}</td><td className="r" style=${{color:'var(--ok)'}}>+${h.entrada||0}</td><td className="r" style=${{color:'var(--red2)'}}>−${h.saida||0}</td>
+     <td className="r nw"><button className="btn sm" onClick=${()=>setVerHist(h)}>Ver</button></td></tr>`)}</tbody></table></div>`}</div>
+  ${verHist&&html`<${Modal} lg title=${'Atualização de '+dhBR(verHist.em)} sub=${verHist.arquivo+' · '+verHist.por+' · coluna "'+verHist.colQtd+'"'} onClose=${()=>setVerHist(null)}>
+   <div className="scroll" style=${{maxHeight:420}}><table><thead><tr><th>Produto</th><th>SKU</th><th className="r">Antes</th><th className="r">Depois</th><th className="r">Dif.</th></tr></thead><tbody>
+    ${(verHist.itens||[]).map((i,k)=>html`<tr key=${k}><td>${i.nome} <span className="sm">${i.variacao}</span></td><td className="tab sm">${i.sku}</td><td className="r">${i.antes}</td><td className="r b">${i.depois}</td><td className="r">${tag(i.depois-i.antes)}</td></tr>`)}</tbody></table></div>
+   ${(verHist.erros||[]).length>0&&html`<div className="sm" style=${{color:'var(--red2)',marginTop:8}}>Erros: ${verHist.erros.join(' · ')}</div>`}
+   <div className="row" style=${{justifyContent:'flex-end',marginTop:12}}>${podeEd&&!verHist.desfeitoEm&&html`<button className="btn" style=${{color:'var(--red2)'}} disabled=${s} onClick=${()=>desfazer(verHist)}>↩︎ Desfazer esta atualização</button>`}<button className="btn" onClick=${()=>setVerHist(null)}>Fechar</button></div><//>`}</div>`}
 function LjEstoque({produtos,pode,toast,meuNome,db}){const [q,setQ]=useState('');const [so,setSo]=useState('');const [mov,setMov]=useState(null);const [hist,setHist]=useState(false);
  const vs=ljTodasVars(produtos).filter(v=>v.ativo!==false&&v.p.ativo!==false);const qn=s=>ljSemAc(s).toLowerCase();
  const L=vs.filter(v=>(!q||qn([v.p.nome,v.sku,v.cor,v.tamanho,v.p.categoria].join(' ')).includes(qn(q)))&&(!so||(so==='zero'?v.estoque===0:v.estoque>0&&v.estoque<=3)));
