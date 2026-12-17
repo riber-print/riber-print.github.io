@@ -6568,6 +6568,18 @@ function LjCamera({onCodigo,pausa=1100}){const v=useRef(null);const cv=useRef(nu
   ${erro&&html`<div style=${{position:'absolute',inset:0,display:'grid',placeItems:'center',color:'#fff',padding:20,textAlign:'center'}}>${erro}</div>`}</div>`}
 let ljAudio=null;function ljBip(ok=true){try{ljAudio=ljAudio||new (window.AudioContext||window.webkitAudioContext)();const o=ljAudio.createOscillator(),g=ljAudio.createGain();o.frequency.value=ok?1320:220;g.gain.value=.12;o.connect(g);g.connect(ljAudio.destination);o.start();o.stop(ljAudio.currentTime+(ok?.09:.35))}catch(e){}}
 
+/* pedidos de nova senha dos clientes do site: a equipe manda o link pelo WhatsApp cadastrado (isso confirma que é o dono da conta) */
+function LjSenhas({db,toast,meuNome}){const rs=useCol(db,'lojaResets');const ag=new Date().toISOString();
+ const L=(rs.rows||[]).filter(r=>['pendente','enviado'].includes(r.status)&&r.expira>ag).sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm)));if(!L.length)return null;
+ const enviar=async r=>{const link=LOJA_URL+'#/nova-senha/'+r.id;const pri=String(r.nome||'').split(' ')[0];
+  const msg='Olá, '+pri+'! Aqui é da RIBER PRINT. Para criar uma nova senha da sua conta no nosso site, toque no link abaixo (vale por 48 horas):\n\n'+link+'\n\nSe não foi você que pediu, é só ignorar esta mensagem.';
+  window.open('https://wa.me/'+waNum(r.whatsapp)+'?text='+encodeURIComponent(msg),'_blank','noopener');
+  try{await db.doc('lojaResets/'+r.id).update({status:'enviado',enviadoEm:new Date().toISOString(),enviadoPor:meuNome||''})}catch(e){toast(e.message,1)}};
+ const descartar=async r=>{if(!confirm('Descartar o pedido de nova senha de '+(r.nome||'')+'?'))return;try{await db.doc('lojaResets/'+r.id).update({status:'descartado',descartadoEm:new Date().toISOString(),descartadoPor:meuNome||''})}catch(e){toast(e.message,1)}};
+ return html`<div className="card pad" style=${{marginBottom:14,borderColor:'var(--warn)'}}><div className="b" style=${{marginBottom:6}}>🔑 Clientes pedindo nova senha (${L.length})</div>
+  <div className="sm mut" style=${{marginBottom:8}}>Mande o link pelo WhatsApp que está no cadastro do cliente. O link vale 48 horas e só funciona uma vez.</div>
+  ${L.map(r=>html`<div key=${r.id} className="row between" style=${{padding:'6px 0',borderTop:'1px solid var(--line)',flexWrap:'wrap',gap:8}}><div><b>${r.nome||'Cliente'}</b> · ${fone(r.whatsapp)} <span className="sm mut">· pediu ${dhBR(r.criadoEm)}${r.status==='enviado'?' · link enviado '+dhBR(r.enviadoEm)+(r.enviadoPor?' por '+r.enviadoPor:''):''}</span></div>
+   <div className="row"><button className="btn sm p" onClick=${()=>enviar(r)}>💬 ${r.status==='enviado'?'Reenviar':'Enviar'} link no WhatsApp</button><button className="btn sm" onClick=${()=>descartar(r)}>Descartar</button></div></div>`)}</div>`}
 function LojaVirtual(ctx){const {db,toast,pode,meuNome}=ctx;
  const prd=useCol(db,'lojaProdutos');const ped=useCol(db,'lojaPedidos');const cli=useCol(db,'lojaClientes');const cfgD=useDoc(db,'lojaConfig/geral');
  const [aba,setAba]=useState(()=>{try{return localStorage.getItem('rp_loja_aba')||'pedidos'}catch(e){return'pedidos'}});const irAba=a=>{setAba(a);try{localStorage.setItem('rp_loja_aba',a)}catch(e){}};
@@ -6582,6 +6594,7 @@ function LojaVirtual(ctx){const {db,toast,pode,meuNome}=ctx;
  return html`<div className="lj">
   <div className="row between" style=${{marginBottom:14}}><div><h1>Loja virtual</h1><div className="sub">Produtos com variações, promoções, atacado e personalização com arte · estoque em tempo real · pagamento pelo site · retirada ou envio pelo Melhor Envio</div></div>
    <div className="row"><button className="btn" onClick=${()=>{navigator.clipboard&&navigator.clipboard.writeText(LOJA_URL);toast('Link da loja copiado')}}>Copiar link</button><a className="btn" href=${LOJA_URL} target="_blank" rel="noopener">Abrir loja</a>${pode('produtos')&&html`<button className="btn p" onClick=${()=>setForm({})}><${Ic} n="plus"/>Novo produto</button>`}</div></div>
+  <${LjSenhas} db=${db} toast=${toast} meuNome=${meuNome}/>
   <div className="grid g6" style=${{marginBottom:14}}>
    ${pode('fat')&&html`<div className="card kpi"><div className="t">Vendas pagas hoje</div><div className="v">${moeda(kp.hoje)}</div></div><div className="card kpi"><div className="t">Vendas pagas no mês</div><div className="v">${moeda(kp.mes)}</div></div>`}
    <div className="card kpi hov" style=${{cursor:'pointer'}} onClick=${()=>irAba('pedidos')}><div className="t">A separar</div><div className="v" style=${{color:kp.separar?'var(--info)':''}}>${kp.separar}</div></div>

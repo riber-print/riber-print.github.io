@@ -309,6 +309,7 @@ function rota(soDados){const h=location.hash.replace(/^#\/?/,'');const [a,b,c]=h
  if(a==='carrinho')return telaCarrinho();
  if(a==='checkout')return telaCheckout();
  if(a==='conta')return telaConta(b,c);
+ if(a==='nova-senha')return telaNovaSenha(b);
  if(a==='c'&&b){S.filtro.cat=b}else if(!a||a==='produtos')S.filtro.cat=S.filtro.cat||'';
  if(a==='promocoes')S.filtro.cat='__promo';if(a==='favoritos')S.filtro.cat='__fav';
  telaVitrine();if(!soDados&&a==='produtos'){const el=document.getElementById('app');if(el)scrollTo(0,el.getBoundingClientRect().top+scrollY-80)}else if(!soDados)scrollTo(0,0)}
@@ -548,20 +549,49 @@ async function finalizar(){const b=$('#bfin');const EN=CK.ent;const envio=EN&&EN
   if(e.dados&&e.dados.dtfPrecos){for(const x of e.dados.dtfPrecos){const it=S.car.find(i=>i.dtf&&i.rid===x.rid);if(it){it.preco=x.preco;it.subtotal=x.subtotal}}salvarCar();telaCheckout();$('#ckmsg').innerHTML=`<div class="msg" style="margin-top:10px">${esc(e.message)}</div>`}}}
 
 /* ---------- login / cadastro ---------- */
-let LG={modo:'entrar',msg:''};
-function telaLogin(msg){if(msg!==undefined)LG.msg=msg;else if(!location.hash.includes('checkout'))LG.msg='';msg=LG.msg;const c=LG.modo==='criar';
+let LG={modo:'entrar',msg:'',whats:''};
+const fone2=w=>{const d=dig(w).replace(/^55/,'');return d.length>=10?'('+d.slice(0,2)+') '+d.slice(2,-4)+'-'+d.slice(-4):w};
+const waLoja=t=>S.loja&&S.loja.whatsapp?'https://wa.me/55'+dig(S.loja.whatsapp).replace(/^55/,'')+'?text='+encodeURIComponent(t):'';
+function lgCriar(){const w=document.querySelector('#flg [name=whatsapp]');if(w&&w.value)LG.whats=w.value;LG.modo='criar';telaLogin()}
+function lgRecuperar(){const w=document.querySelector('#flg [name=whatsapp]');if(w&&w.value)LG.whats=w.value;LG.modo='recuperar';LG.rec=null;telaLogin()}
+function telaRecuperar(){const R=LG.rec;
+ app.innerHTML=`<div style="max-width:440px;margin:10px auto"><div class="card"><h1>Esqueci minha senha</h1>
+  ${R&&R.ok?`<div class="msg s">✅ <b>Pedido recebido!</b><br>Nossa equipe vai enviar no seu WhatsApp <b>${esc(fone2(R.w))}</b> um link para você criar uma nova senha.${R.jaPedido?'<br><span class="sm">Você já tinha pedido há pouco: é só aguardar a nossa mensagem.</span>':''}</div>
+   ${waLoja('Olá! Pedi uma nova senha da minha conta no site (WhatsApp '+fone2(R.w)+').')?`<a class="btn full" style="margin-top:12px" href="${waLoja('Olá! Pedi uma nova senha da minha conta no site (WhatsApp '+fone2(R.w)+').')}" target="_blank" rel="noopener">💬 Avisar no WhatsApp para agilizar</a>`:''}
+   <button class="btn full" style="margin-top:8px" onclick="LG.modo='entrar';telaLogin()">Voltar para entrar</button>`
+  :`<p class="mut">Informe o WhatsApp da sua conta. Vamos te mandar por lá um link para criar uma nova senha.</p>
+   <form id="frc"><label class="f"><span>WhatsApp com DDD</span><input class="inp" name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" placeholder="(16) 99999-9999" required value="${esc(LG.whats||'')}"></label>
+   <input name="site" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+   <div id="rcm"></div><button class="btn p full" style="margin-top:6px">Pedir nova senha</button></form>
+   <p class="sm mut" style="text-align:center;margin-top:14px"><a href="#" onclick="event.preventDefault();LG.modo='entrar';telaLogin()">Lembrei a senha, voltar</a></p>`}</div></div>`;
+ const f=$('#frc');if(!f)return;f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));const bt=f.querySelector('button');bt.disabled=true;$('#rcm').innerHTML='';LG.whats=d.whatsapp;
+  try{const j=await api({acao:'recuperar_pedir',...d});LG.rec={ok:true,w:d.whatsapp,jaPedido:!!j.jaPedido};telaRecuperar()}
+  catch(er){bt.disabled=false;$('#rcm').innerHTML=er.dados&&er.dados.semCadastro?`<div class="msg e" style="margin-bottom:10px">Não encontramos cadastro com esse WhatsApp.<br><button type="button" class="btn p" style="margin-top:8px" onclick="lgCriar()">Criar minha conta</button></div>`:`<div class="msg e" style="margin-bottom:10px">${esc(er.message)}</div>`}}}
+async function telaNovaSenha(t){app.innerHTML=`<div style="max-width:440px;margin:10px auto"><div class="card"><h1>Nova senha</h1><p class="mut">Conferindo o link…</p></div></div>`;
+ let nome='';try{const j=await api({acao:'recuperar_ver',t});nome=j.nome||''}catch(e){app.innerHTML=`<div style="max-width:440px;margin:10px auto"><div class="card"><h1>Nova senha</h1><div class="msg e">${esc(e.message)}</div><button class="btn p full" style="margin-top:12px" onclick="LG.modo='recuperar';LG.rec=null;ir('#/conta')">Pedir um novo link</button></div></div>`;return}
+ app.innerHTML=`<div style="max-width:440px;margin:10px auto"><div class="card"><h1>Criar nova senha</h1><p class="mut">${nome?'Olá, '+esc(nome)+'! ':''}Escolha uma senha nova para entrar na sua conta.</p>
+  <form id="fns"><label class="f"><span>Nova senha (mínimo 6 caracteres)</span><input class="inp" name="senha" type="password" autocomplete="new-password" required minlength="6"></label>
+  <label class="f"><span>Repita a nova senha</span><input class="inp" name="senha2" type="password" autocomplete="new-password" required minlength="6"></label>
+  <div id="nsm"></div><button class="btn p full" style="margin-top:6px">Salvar e entrar</button></form></div></div>`;
+ $('#fns').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const bt=e.target.querySelector('button');if(d.senha!==d.senha2){$('#nsm').innerHTML='<div class="msg e" style="margin-bottom:10px">As duas senhas não são iguais.</div>';return}
+  bt.disabled=true;try{const j=await api({acao:'recuperar_salvar',t,senha:d.senha});entrou(j);toast('Senha nova salva! Bem-vindo(a) de volta 🎉');ir('#/conta')}catch(er){bt.disabled=false;$('#nsm').innerHTML=`<div class="msg e" style="margin-bottom:10px">${esc(er.message)}</div>`}}}
+function telaLogin(msg){if(LG.modo==='recuperar')return telaRecuperar();if(msg!==undefined)LG.msg=msg;else if(!location.hash.includes('checkout'))LG.msg='';msg=LG.msg;const c=LG.modo==='criar';
  app.innerHTML=`<div style="max-width:440px;margin:10px auto"><div class="card"><h1>${c?'Criar conta':'Entrar'}</h1>${msg?`<p class="mut">${esc(msg)}</p>`:''}
   <div class="tabs"><button class="${!c?'on':''}" onclick="LG.modo='entrar';telaLogin()">Já tenho conta</button><button class="${c?'on':''}" onclick="LG.modo='criar';telaLogin()">Sou novo aqui</button></div>
   <form id="flg" autocomplete="on">${c?`<label class="f"><span>Nome completo</span><input class="inp" name="nome" autocomplete="name" required minlength="3"></label>`:''}
-   <label class="f"><span>WhatsApp com DDD</span><input class="inp" name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" placeholder="(16) 99999-9999" required></label>
+   <label class="f"><span>WhatsApp com DDD</span><input class="inp" name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" placeholder="(16) 99999-9999" required value="${esc(LG.whats||'')}"></label>
    ${c?`<div class="g2"><label class="f"><span>CPF ou CNPJ</span><input class="inp" name="doc" inputmode="numeric"></label><label class="f"><span>E-mail</span><input class="inp" name="email" type="email" autocomplete="email"></label></div>`:''}
    <label class="f"><span>Senha${c?' (mínimo 6 caracteres)':''}</span><input class="inp" name="senha" type="password" autocomplete="${c?'new-password':'current-password'}" required minlength="6"></label>
    <input name="site" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
    <div id="lgm"></div><button class="btn p full" style="margin-top:6px">${c?'Criar conta e continuar':'Entrar'}</button></form>
-  ${!c?`<p class="sm mut" style="text-align:center;margin-top:14px">Esqueceu a senha? <a href="${S.loja.whatsapp?'https://wa.me/55'+dig(S.loja.whatsapp).replace(/^55/,'')+'?text='+encodeURIComponent('Olá! Esqueci a senha da minha conta na loja virtual.'):'#'}" target="_blank" rel="noopener">Fale com a gente no WhatsApp</a></p>`:''}</div></div>`;
+  ${!c?`<p class="sm" style="text-align:center;margin-top:14px"><a href="#" onclick="event.preventDefault();lgRecuperar()"><b>Esqueci minha senha</b></a></p><p class="sm mut" style="text-align:center">Ainda não tem conta? <a href="#" onclick="event.preventDefault();lgCriar()">Cadastre-se aqui</a></p>`:''}</div></div>`;
  $('#flg').onsubmit=async e=>{e.preventDefault();const f=e.target;const d=Object.fromEntries(new FormData(f));const bt=f.querySelector('button');bt.disabled=true;$('#lgm').innerHTML='';
   try{const j=await api({acao:c?'cadastrar':'entrar',...d});entrou(j);toast(c?'Conta criada! Bem-vindo(a) 🎉':'Olá, '+j.perfil.nome.split(' ')[0]+'!');const dep=ls.get('depois','');ls.set('depois','');ir(dep||'#/conta')}
-  catch(er){$('#lgm').innerHTML=`<div class="msg e" style="margin-bottom:10px">${esc(er.message)}</div>`;bt.disabled=false;if(er.dados&&er.dados.existe){LG.modo='entrar'}}}}
+  catch(er){bt.disabled=false;LG.whats=d.whatsapp||'';const D=er.dados||{};
+   $('#lgm').innerHTML=D.semCadastro?`<div class="msg e" style="margin-bottom:10px"><b>Você ainda não tem cadastro com esse WhatsApp.</b><br>Crie sua conta em menos de 1 minuto para fazer pedidos e acompanhar tudo por aqui.<br><button type="button" class="btn p" style="margin-top:8px" onclick="lgCriar()">Criar minha conta</button></div>`
+    :D.senhaErrada?`<div class="msg e" style="margin-bottom:10px">${esc(er.message)}<br><button type="button" class="btn" style="margin-top:8px" onclick="lgRecuperar()">Esqueci minha senha</button></div>`
+    :D.existe?`<div class="msg e" style="margin-bottom:10px">${esc(er.message)}<br><button type="button" class="btn" style="margin-top:8px" onclick="LG.modo='entrar';telaLogin()">Entrar com esse WhatsApp</button></div>`
+    :`<div class="msg e" style="margin-bottom:10px">${esc(er.message)}</div>`}}}
 
 /* ---------- conta ---------- */
 const ST={aguardando_pagamento:'Aguardando pagamento',confirmado:'Confirmado',em_rota:'Saiu para entrega',entregue:'Entregue',separado:'Pronto para retirar',retirado:'Retirado',enviado:'Enviado',cancelado:'Cancelado',expirado:'Expirado'};
