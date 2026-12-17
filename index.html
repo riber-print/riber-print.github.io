@@ -6590,7 +6590,7 @@ function LojaVirtual(ctx){const {db,toast,pode,meuNome}=ctx;
  const kp={hoje:sum(pagos.filter(p=>diaSP(p.pagoEm||p.criadoEm)===hoje),p=>p.total),mes:sum(pagos.filter(p=>diaSP(p.pagoEm||p.criadoEm).slice(0,7)===mes),p=>p.total),
   separar:pedidos.filter(p=>p.status==='confirmado').length,retirar:pedidos.filter(p=>p.status==='separado').length,enviar:pedidos.filter(p=>p.status==='separado'&&p.entrega==='envio').length,aguard:pedidos.filter(p=>p.status==='aguardando_pagamento').length,
   pecas:sum(produtos.filter(p=>p.ativo!==false),ljEstoque),zerados:produtos.filter(p=>p.ativo!==false&&ljEstoque(p)===0).length};
- const abas=[['pedidos','Pedidos'+(kp.separar+kp.retirar?' ('+(kp.separar+kp.retirar)+')':'')],['produtos','Produtos ('+produtos.length+')'],['estoque','Estoque'],['separacao','📦 Separação e expedição (todos)'],['pcp','🏭 PCP / Produção'],['upseller','Vendas UpSeller'],['upestoque','📥 Estoque UpSeller'],['leitor','Leitor QR'],['etiquetas','Etiquetas'],['clientes','Clientes ('+cli.rows.length+')'],['config','Loja e link']];
+ const abas=[['pedidos','Pedidos'+(kp.separar+kp.retirar?' ('+(kp.separar+kp.retirar)+')':'')],['produtos','Produtos ('+produtos.length+')'],['estoque','Estoque'],['contagem','📋 Contagem de estoque'],['separacao','📦 Separação e expedição (todos)'],['pcp','🏭 PCP / Produção'],['upseller','Vendas UpSeller'],['upestoque','📥 Estoque UpSeller'],['leitor','Leitor QR'],['etiquetas','Etiquetas'],['clientes','Clientes ('+cli.rows.length+')'],['config','Loja e link']];
  return html`<div className="lj">
   <div className="row between" style=${{marginBottom:14}}><div><h1>Loja virtual</h1><div className="sub">Produtos com variações, promoções, atacado e personalização com arte · estoque em tempo real · pagamento pelo site · retirada ou envio pelo Melhor Envio</div></div>
    <div className="row"><button className="btn" onClick=${()=>{navigator.clipboard&&navigator.clipboard.writeText(LOJA_URL);toast('Link da loja copiado')}}>Copiar link</button><a className="btn" href=${LOJA_URL} target="_blank" rel="noopener">Abrir loja</a>${pode('produtos')&&html`<button className="btn p" onClick=${()=>setForm({})}><${Ic} n="plus"/>Novo produto</button>`}</div></div>
@@ -6605,6 +6605,7 @@ function LojaVirtual(ctx){const {db,toast,pode,meuNome}=ctx;
   ${aba==='pedidos'&&html`<${LjPedidos} ...${ctx} pedidos=${pedidos} produtos=${produtos}/>`}
   ${aba==='produtos'&&html`<${LjProdutos} ...${ctx} produtos=${produtos} ok=${prd.ok} setForm=${setForm}/>`}
   ${aba==='estoque'&&html`<${LjEstoque} ...${ctx} produtos=${produtos}/>`}
+  ${aba==='contagem'&&html`<${LjContagem} ...${ctx} produtos=${produtos}/>`}
   ${aba==='separacao'&&html`<${LjSeparacao} ...${ctx} produtos=${produtos} lojaPed=${pedidos}/>`}
   ${aba==='pcp'&&html`<${LjPcp} ...${ctx} produtos=${produtos} lojaPedidos=${pedidos}/>`}
   ${aba==='upseller'&&html`<${LjUpseller} ...${ctx} produtos=${produtos}/>`}
@@ -7542,8 +7543,7 @@ function LjUpseller(ctx){const {db,produtos,toast,meuNome,pode}=ctx;const imp=us
     <div className="row">${podeEd&&autos.some(a=>!map.rows.some(m=>skuN(m.sku)===skuN(a.sku)))&&html`<button className="btn" onClick=${()=>salvarAutos()}>Salvar ${autos.filter(a=>!map.rows.some(m=>skuN(m.sku)===skuN(a.sku))).length} mapeamento(s) automático(s)</button>`}
     <button className="btn p" disabled=${s||!novos.length||!pode('produtos')} onClick=${abater}>${s?'Importando… '+prog:'Importar vendas e abater estoque'}</button></div></div>
    ${autos.length>0&&html`<div className="sm" style=${{marginTop:8,color:'var(--ok)'}}>✓ ${autos.length} SKU(s) ligados automaticamente pelas regras. Confira na lista abaixo; se algum estiver errado, corrija em "Mapeamentos de SKU".</div>`}
-   ${semSku.length>0&&html`<div style=${{marginTop:10}}><div className="b" style=${{color:'var(--warn)'}}>${semSku.length} SKU(s) sem produto na loja: ligue uma vez e o sistema lembra${regras.length?'':' (ou crie uma regra em "Mapeamento automático")'}.</div>
-    ${semSku.map(sk=>html`<div key=${sk} className="row" style=${{marginTop:6}}><code style=${{minWidth:180}}>${sk}</code><select className="in" style=${{maxWidth:420}} onChange=${e=>e.target.value&&mapear(sk,e.target.value)}><option value="">Ligar a…</option>${varOpts}</select></div>`)}</div>`}
+   <div style=${{marginTop:10}}><${UpLigarSkus} skus=${semSku.map(sku=>({sku}))} vars=${vars} db=${db} toast=${toast} meuNome=${meuNome} podeEd=${podeEd} titulo="SKUs sem produto na loja"/></div>
    <div style=${{overflow:'auto',marginTop:10,maxHeight:360}}><table><thead><tr><th>Pedido / NF</th><th>Itens</th><th></th></tr></thead><tbody>${peds.map(p=>html`<tr key=${p.chave}><td className="sm">${p.pedido||'—'}${p.nota?' · NF '+p.nota:''}<div className="mut">${p.cliente||''}</div></td>
     <td className="sm">${p.itens.map((i,k)=>{const r=achar(i.sku);const v=r&&r.v;return html`<div key=${k}>${i.qtd}× <code>${i.sku}</code> ${v?html`<span className="mut">→ ${v.p.nome.length>28?v.p.nome.slice(0,28)+'…':v.p.nome} ${ljNomeVar(v)} (estoque ${v.estoque})</span>${r.regra?html` <span className="badge b-info" title=${'Regra: '+r.regra}>auto</span>`:''}`:html`<span style=${{color:'var(--warn)'}}>sem produto</span>`}</div>`})}</td>
     <td>${feitos.has(idDe(p.chave))?html`<span className="badge b-ok">Já abatido</span>`:html`<span className="badge b-info">Novo</span>`}</td></tr>`)}</tbody></table></div></div>`}
@@ -8184,8 +8184,7 @@ function LjUpEstoque(ctx){const {db,produtos,toast,meuNome,pode}=ctx;const map=u
     <div className="card kpi"><div className="t">SKUs sem ligação</div><div className="v" style=${{color:calc.semLig.length?'var(--warn)':''}}>${calc.semLig.length}</div><div className="sm mut">ligue abaixo</div></div>
     <div className="card kpi"><div className="t">Peças: sistema → UpSeller</div><div className="v" style=${{fontSize:18}}>${num(sum(todosL,x=>x.at),0)} → ${num(sum(todosL,x=>x.up),0)}</div></div></div>
    ${calc.fora.length>0&&html`<label className="card pad row" style=${{gap:8,marginBottom:10,borderColor:zerar?'var(--red2)':''}}><input type="checkbox" checked=${zerar} onChange=${e=>{setZerar(e.target.checked);setSel(null)}}/><span><b>Zerar também ${calc.fora.length} variação(ões) com estoque no sistema que não vieram no arquivo</b> <span className="sm mut">(${num(sum(calc.fora,x=>x.at),0)} peças). Deixe desmarcado se o arquivo do UpSeller não tem todos os produtos.</span></span></label>`}
-   ${calc.semLig.length>0&&html`<div className="card pad" style=${{marginBottom:10,borderColor:'var(--warn)'}}><b>SKUs do UpSeller sem produto no sistema (${calc.semLig.length})</b><div className="sm mut" style=${{marginBottom:6}}>Ligue cada um a uma variação uma vez só (vale também para as Vendas UpSeller). Os que não forem ligados ficam de fora.</div>
-    <div className="scroll" style=${{maxHeight:260}}><table><tbody>${calc.semLig.map(o=>html`<tr key=${o.sku}><td className="tab sm">${o.sku}</td><td className="r">${o.q}</td><td>${podeEd?html`<select className="in" value="" onChange=${e=>e.target.value&&mapear(o.sku,e.target.value)}><option value="">Ligar a…</option>${varOpts}</select>`:html`<span className="mut sm">sem permissão</span>`}</td></tr>`)}</tbody></table></div></div>`}
+   <${UpLigarSkus} skus=${calc.semLig} vars=${vars} db=${db} toast=${toast} meuNome=${meuNome} podeEd=${podeEd}/>
    <div className="card pad row between" style=${{marginBottom:10,flexWrap:'wrap',gap:8,position:'sticky',top:0,zIndex:2}}>
     <div className="row" style=${{gap:8,flexWrap:'wrap'}}><div className="tabs sm">${[['dif','Com diferença'],['igual','Iguais'],['todos','Todas']].map(([k,l])=>html`<button key=${k} className=${filtro===k?'on':''} onClick=${()=>setFiltro(k)}>${l}</button>`)}</div>
      <input className="in" style=${{width:220}} placeholder="Buscar produto ou SKU" value=${busca} onInput=${e=>setBusca(e.target.value)}/></div>
@@ -8207,6 +8206,128 @@ function LjUpEstoque(ctx){const {db,produtos,toast,meuNome,pode}=ctx;const map=u
     ${(verHist.itens||[]).map((i,k)=>html`<tr key=${k}><td>${i.nome} <span className="sm">${i.variacao}</span></td><td className="tab sm">${i.sku}</td><td className="r">${i.antes}</td><td className="r b">${i.depois}</td><td className="r">${tag(i.depois-i.antes)}</td></tr>`)}</tbody></table></div>
    ${(verHist.erros||[]).length>0&&html`<div className="sm" style=${{color:'var(--red2)',marginTop:8}}>Erros: ${verHist.erros.join(' · ')}</div>`}
    <div className="row" style=${{justifyContent:'flex-end',marginTop:12}}>${podeEd&&!verHist.desfeitoEm&&html`<button className="btn" style=${{color:'var(--red2)'}} disabled=${s} onClick=${()=>desfazer(verHist)}>↩︎ Desfazer esta atualização</button>`}<button className="btn" onClick=${()=>setVerHist(null)}>Fechar</button></div><//>`}</div>`}
+/* ---------- mapeamento automático por semelhança: liga SKU do UpSeller ao produto do sistema ---------- */
+const UP_TAMS=['PP','P','M','G','GG','XG','XGG','EG','EGG','EXG','G1','G2','G3','G4','G5','U','UNICO','UN'];
+const UP_TAM_EN={S:'P',L:'G',XL:'GG',XXL:'XG'};
+const upToks=s=>ljSemAc(s).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+const upTamN=t=>{const x=ljSemAc(t).toUpperCase().replace(/[^A-Z0-9]/g,'');return x==='UNICO'||x==='UN'?'U':x};
+// tira códigos numéricos longos (ex.: 0001) mas mantém tamanhos numéricos (38, 40)
+const upToksUteis=s=>upToks(s).filter(t=>!/^\d{3,}$/.test(t));
+function upIndiceVars(vars){return vars.map(v=>{const sk=upToksUteis(v.sku);const nm=upToksUteis(v.p.nome).filter(t=>t.length>1);return{v,sk,nm,skn:skuN(v.sku).replace(/[^A-Z0-9]/g,''),cor:upToks(v.cor),tam:v.tamanho?upTamN(v.tamanho):''}})}
+function upSugerir(sku,idx){const T=upToksUteis(sku);if(!T.length)return null;const Ts=new Set(T);const plano=skuN(sku).replace(/[^A-Z0-9]/g,'');
+ const tamUp=[...T].reverse().find(t=>UP_TAMS.includes(upTamN(t))||/^\d{2}$/.test(t))||[...T].reverse().find(t=>UP_TAM_EN[t]);
+ const res=[];
+ for(const x of idx){let sc=0;
+  // SKU do sistema "dentro" do SKU do UpSeller (ex.: TSFPRETOM dentro de TSFPRETOM0001)
+  if(x.skn&&x.skn.length>=4&&plano.startsWith(x.skn)&&!/^[A-Z]/.test(plano.slice(x.skn.length)))sc=1;
+  else{if(x.tam){const t=tamUp?(UP_TAM_EN[tamUp]||upTamN(tamUp)):'';if(!t||t!==x.tam)continue}
+   if(x.cor.length&&!x.cor.every(c=>Ts.has(c)||T.some(t=>t.length>=3&&(c.startsWith(t)||t.startsWith(c)))))continue;
+   const cob=a=>a.length?a.filter(t=>Ts.has(t)).length/a.length:0;
+   const skC=cob(x.sk),nmC=cob(x.nm);const usado=new Set([...x.sk,...x.nm,...x.cor,x.tam]);const sobra=T.filter(t=>!usado.has(t)&&!(UP_TAM_EN[t])).length/T.length;
+   sc=Math.max(skC,0.75*nmC)-0.35*sobra;if(x.sk.length&&skC===1)sc=Math.max(sc,0.9)}
+  if(sc>0.4)res.push({v:x.v,sc})}
+ res.sort((a,b)=>b.sc-a.sc);if(!res.length)return null;const a=res[0],b=res[1];
+ const unico=!b||a.sc-b.sc>=0.15;if(!unico&&a.sc<1)return{v:a.v,sc:a.sc,certeza:false,alt:res.slice(0,3).map(r=>r.v)};
+ return{v:a.v,sc:a.sc,certeza:unico&&a.sc>=0.85,alt:res.slice(0,3).map(r=>r.v)}}
+/* lista de SKUs sem ligação: liga sozinho os de certeza, sugere os outros */
+function UpLigarSkus({skus,vars,db,toast,meuNome,podeEd,titulo}){
+ const idx=useMemo(()=>upIndiceVars(vars),[vars]);const [auto,setAuto]=useState(true);const [feitos,setFeitos]=useState([]);const tent=useRef(new Set());const [s,setS]=useState(false);
+ const lista=useMemo(()=>skus.map(o=>({...o,sug:upSugerir(o.sku,idx)})),[skus,idx]);
+ const gravar=(sku,v,extra)=>db.doc('lojaSkuMap/'+skuId(sku)).set({sku:String(sku).trim(),prodId:v.prodId,varId:v.id,em:new Date().toISOString(),por:meuNome||'',...(extra||{})});
+ useEffect(()=>{if(!auto||!podeEd)return;const L=lista.filter(o=>o.sug&&o.sug.certeza&&!tent.current.has(skuN(o.sku)));if(!L.length)return;
+  (async()=>{const ok=[];for(const o of L){tent.current.add(skuN(o.sku));try{await gravar(o.sku,o.sug.v,{auto:true,regra:'semelhança'});ok.push({sku:o.sku,v:o.sug.v})}catch(e){}}
+   if(ok.length){setFeitos(f=>[...ok,...f]);toast(ok.length+' SKU(s) ligados automaticamente')}})()},[lista,auto,podeEd]);
+ const ligar=async(sku,v)=>{try{await gravar(sku,v,{auto:true,regra:'sugestão confirmada'});toast('SKU '+sku+' ligado a '+v.p.nome+' '+ljNomeVar(v))}catch(e){toast(e.message,1)}};
+ const ligarTodas=async()=>{const L=lista.filter(o=>o.sug);if(!L.length)return;if(!confirm('Ligar '+L.length+' SKU(s) às sugestões?'))return;setS(true);for(const o of L){tent.current.add(skuN(o.sku));try{await gravar(o.sku,o.sug.v,{auto:true,regra:'sugestão confirmada'})}catch(e){}}setS(false);toast(L.length+' SKU(s) ligados')};
+ const desfazer=async f=>{try{await db.doc('lojaSkuMap/'+skuId(f.sku)).delete();setFeitos(x=>x.filter(y=>y!==f));toast('Ligação de '+f.sku+' desfeita')}catch(e){toast(e.message,1)}};
+ if(!lista.length&&!feitos.length)return null;
+ const nomeV=v=>v.p.nome+' · '+(ljNomeVar(v)||'—')+(v.sku?' ('+v.sku+')':'');
+ const com=lista.filter(o=>o.sug).length;
+ return html`<div className="card pad" style=${{marginBottom:10,borderColor:lista.length?'var(--warn)':'var(--ok)'}}>
+  <div className="row between" style=${{flexWrap:'wrap',gap:8}}><b>${titulo||'SKUs do UpSeller sem produto no sistema'} (${lista.length})</b>
+   <div className="row" style=${{gap:8}}>${podeEd&&html`<label className="row sm" style=${{gap:6}} title="Liga sozinho quando o sistema tem certeza (cor, tamanho e SKU conferem e só existe um produto possível)"><input type="checkbox" checked=${auto} onChange=${e=>setAuto(e.target.checked)}/>Ligar sozinho quando tiver certeza</label>
+    ${com>0&&html`<button className="btn sm p" disabled=${s} onClick=${ligarTodas}>🔗 Ligar ${com} sugestão(ões)</button>`}`}</div></div>
+  ${feitos.length>0&&html`<div className="sm" style=${{margin:'6px 0',color:'var(--ok)'}}>✓ Ligados automaticamente agora: ${feitos.map((f,k)=>html`<span key=${k} style=${{marginRight:10}}><code>${f.sku}</code> → ${f.v.p.nome} ${ljNomeVar(f.v)} ${podeEd&&html`<a href="#" onClick=${e=>{e.preventDefault();desfazer(f)}}>desfazer</a>`}</span>`)}</div>`}
+  ${lista.length>0&&html`<div className="sm mut" style=${{marginBottom:6}}>Cada SKU é ligado uma vez só e vale para as Vendas UpSeller, o Estoque UpSeller e a Contagem. Os que ficarem sem ligação ficam de fora.</div>
+  <div className="scroll" style=${{maxHeight:300}}><table><tbody>${lista.map(o=>html`<tr key=${o.sku}><td className="tab sm">${o.sku}</td>${o.q!=null&&html`<td className="r">${o.q}</td>`}
+   <td className="sm">${o.sug?html`<span style=${{color:o.sug.certeza?'var(--ok)':'var(--info)'}}>${o.sug.certeza?'✓':'?'} ${nomeV(o.sug.v)}</span>`:html`<span className="mut">sem sugestão</span>`}</td>
+   <td className="nw">${podeEd?html`${o.sug&&html`<button className="btn sm" onClick=${()=>ligar(o.sku,o.sug.v)}>Ligar</button> `}<select className="in" style=${{maxWidth:260,display:'inline-block'}} value="" onChange=${e=>{const v=vars.find(x=>x.prodId+'|'+x.id===e.target.value);if(v)ligar(o.sku,v)}}><option value="">${o.sug?'Outro…':'Ligar a…'}</option>
+     ${o.sug&&o.sug.alt.length>1&&html`<optgroup label="Parecidos">${o.sug.alt.map(v=>html`<option key=${'a'+v.prodId+v.id} value=${v.prodId+'|'+v.id}>${nomeV(v)}</option>`)}</optgroup>`}
+     ${vars.map(v=>html`<option key=${v.prodId+v.id} value=${v.prodId+'|'+v.id}>${nomeV(v)}</option>`)}</select>`:html`<span className="mut sm">sem permissão</span>`}</td></tr>`)}</tbody></table></div>`}</div>`}
+
+/* ================= contagem de estoque da loja (inventário das peças) ================= */
+function LjContagem(ctx){const {db,produtos,toast,meuNome,pode,cfg}=ctx;const cts=useCol(db,'lojaContagens');const map=useCol(db,'lojaSkuMap');const podeEd=pode('estoque')||pode('produtos');
+ const vars=useMemo(()=>ljTodasVars(pcpProdutosBase(produtos)).filter(v=>v.ativo!==false&&v.p.ativo!==false),[produtos]);
+ const raw=v=>{const x=((v.p&&v.p.variantes)||[]).find(y=>y.id===v.id);return Number(x?.estoque)||0};
+ const porSku=useMemo(()=>{const m=new Map();for(const v of vars)if(v.sku)m.set(skuN(v.sku),v);for(const x of map.rows){const v=vars.find(y=>y.prodId===x.prodId&&y.id===x.varId);if(v)m.set(skuN(x.sku),v)}return m},[vars,map.rows]);
+ const aberta=useMemo(()=>[...cts.rows].filter(c=>c.status==='aberta').sort((a,b)=>String(b.abertaEm).localeCompare(String(a.abertaEm)))[0]||null,[cts.rows]);
+ const [cont,setCont]=useState({});const [sujo,setSujo]=useState(false);const carregada=useRef(null);const verR=useRef(0);
+ useEffect(()=>{if(aberta&&(carregada.current!==aberta.id||!sujo)){carregada.current=aberta.id;setCont(aberta.cont||{})}if(!aberta){carregada.current=null;setCont({})}},[aberta&&aberta.id,aberta&&JSON.stringify(aberta.cont||{})]);
+ useEffect(()=>{if(!sujo||!aberta)return;const vv=verR.current;const t=setTimeout(async()=>{try{await db.doc('lojaContagens/'+aberta.id).update({cont,atualizadoEm:new Date().toISOString(),atualizadoPor:meuNome||''});if(verR.current===vv)setSujo(false)}catch(e){toast('Não salvou a contagem: '+e.message,1)}},700);return()=>clearTimeout(t)},[cont,sujo]);
+ const mudar=(k,val)=>{verR.current++;setCont(c=>{const n={...c};if(val===''||val==null)delete n[k];else n[k]=Math.max(0,parseInt(val)||0);return n});setSujo(true)};
+ const [q,setQ]=useState('');const [filtro,setFiltro]=useState('todos');const [scan,setScan]=useState('');const [mult,setMult]=useState(1);const [ultimo,setUltimo]=useState(null);const [zerar,setZerar]=useState(false);const [s,setS]=useState(false);const [prog,setProg]=useState('');const [ver,setVer]=useState(null);const [cega,setCega]=useState(false);
+ const scanRef=useRef(null);
+ const bipar=()=>{const c=scan.trim();setScan('');if(!c)return;const r=porSku.get(skuN(c))?{v:porSku.get(skuN(c))}:upResolver(c,porSku,[{tipo:'numeroFim',ativo:true}]);
+  if(!r){ljBip(false);setUltimo({ok:false,t:'SKU não encontrado: '+c});return}const v=r.v;const k=v.prodId+'|'+v.id;const n=Math.max(1,parseInt(mult)||1);
+  verR.current++;setCont(x=>({...x,[k]:(Number(x[k])||0)+n}));setSujo(true);ljBip(true);setUltimo({ok:true,t:'+'+n+' '+v.p.nome+' '+ljNomeVar(v),k})};
+ const nova=async()=>{const id='lc'+uid();const num=(Math.max(0,...cts.rows.map(c=>Number(c.numero)||0))+1);await db.doc('lojaContagens/'+id).set({numero:num,status:'aberta',abertaEm:new Date().toISOString(),abertaPor:meuNome||'',cont:{}});toast('Contagem #'+num+' aberta')};
+ const cancelar=async()=>{if(!aberta||!confirm('Descartar a contagem #'+aberta.numero+'? O que foi contado nela é perdido e o estoque não muda.'))return;await db.doc('lojaContagens/'+aberta.id).update({status:'cancelada',canceladaEm:new Date().toISOString(),canceladaPor:meuNome||''});toast('Contagem descartada')};
+ const qn=x=>ljSemAc(x).toLowerCase();
+ const linhas=vars.map(v=>{const k=v.prodId+'|'+v.id;const c=cont[k];const at=raw(v);return{k,v,at,c,dif:c==null?null:c-at}});
+ const L=linhas.filter(x=>(!q||qn([x.v.p.nome,x.v.sku,x.v.cor,x.v.tamanho,x.v.p.categoria].join(' ')).includes(qn(q)))&&(filtro==='todos'||(filtro==='falta'&&x.c==null)||(filtro==='contados'&&x.c!=null)||(filtro==='dif'&&x.dif)))
+  .sort((a,b)=>a.v.p.nome.localeCompare(b.v.p.nome)||String(a.v.cor||'').localeCompare(String(b.v.cor||''))||ljOrdTam(a.v.tamanho,b.v.tamanho));
+ const contados=linhas.filter(x=>x.c!=null);const naoCont=linhas.filter(x=>x.c==null&&x.at!==0);
+ const aplicarL=[...contados.filter(x=>x.dif!==0),...(zerar?naoCont.map(x=>({...x,c:0,dif:-x.at,zerado:true})):[])];
+ const aplicar=async()=>{if(!aberta)return;const ent=sum(aplicarL.filter(x=>x.dif>0),x=>x.dif),sai=-sum(aplicarL.filter(x=>x.dif<0),x=>x.dif);
+  if(!confirm('Fechar a contagem #'+aberta.numero+'?\n\n'+contados.length+' variação(ões) contadas, '+aplicarL.length+' com diferença: +'+ent+' / −'+sai+' peças.'+(zerar?'\n'+naoCont.length+' variação(ões) não contadas serão ZERADAS.':'\nAs não contadas ficam como estão.')+'\n\nO estoque passa a ser o contado (dá para desfazer no histórico).'))return;
+  setS(true);const itens=[],er=[];let n=0;
+  const um=async x=>{try{const saldo=await pcpMovLoja(x.v.prodId,x.v.id,x.c,'contagem','Contagem de estoque #'+aberta.numero+(x.zerado?' (não contado: zerado)':''),'contagem-loja:'+aberta.id,meuNome||'',false);itens.push({prodId:x.v.prodId,varId:x.v.id,sku:x.v.sku||'',nome:x.v.p.nome,variacao:ljNomeVar(x.v),antes:x.at,contado:x.c,depois:saldo,zerado:!!x.zerado})}catch(e){er.push((x.v.sku||x.v.p.nome)+': '+ljErr(e))}n++;setProg(n+'/'+aplicarL.length)};
+  for(let i=0;i<aplicarL.length;i+=4)await Promise.all(aplicarL.slice(i,i+4).map(um));
+  const iguais=contados.filter(x=>x.dif===0).map(x=>({prodId:x.v.prodId,varId:x.v.id,sku:x.v.sku||'',nome:x.v.p.nome,variacao:ljNomeVar(x.v),antes:x.at,contado:x.c,depois:x.c}));
+  await db.doc('lojaContagens/'+aberta.id).update({status:'aplicada',aplicadaEm:new Date().toISOString(),aplicadaPor:meuNome||'',itens:[...itens,...iguais],nContados:contados.length,entrada:sum(itens.filter(i=>i.depois>i.antes),i=>i.depois-i.antes),saida:sum(itens.filter(i=>i.depois<i.antes),i=>i.antes-i.depois),zerouNaoContados:zerar,erros:er});
+  setS(false);setProg('');setSujo(false);toast('Contagem #'+aberta.numero+' aplicada: '+itens.length+' ajuste(s)'+(er.length?' · '+er.length+' erro(s): '+er[0]:''),er.length?1:0)};
+ const desfazer=async h=>{const at=new Map(vars.map(v=>[v.prodId+'|'+v.id,v]));const muda=(h.itens||[]).filter(i=>i.antes!==i.depois);const ok=[],pul=[];for(const i of muda){const v=at.get(i.prodId+'|'+i.varId);if(v&&raw(v)===i.depois)ok.push({i,v});else pul.push(i)}
+  if(!confirm('Desfazer a contagem #'+h.numero+'?\n\n'+ok.length+' variação(ões) voltam para o estoque de antes.'+(pul.length?'\n'+pul.length+' já mudaram depois e ficam como estão.':'')))return;setS(true);const er=[];
+  for(const {i,v} of ok){try{await pcpMovLoja(v.prodId,v.id,i.antes,'contagem','Desfeita a contagem #'+h.numero,'contagem-loja-desf:'+h.id,meuNome||'',false)}catch(e){er.push(i.sku+': '+ljErr(e))}}
+  await db.doc('lojaContagens/'+h.id).update({desfeitaEm:new Date().toISOString(),desfeitaPor:meuNome||''});setS(false);setVer(null);toast((ok.length-er.length)+' variação(ões) voltaram'+(pul.length?' · '+pul.length+' mantidas':''),er.length?1:0)};
+ const E=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const folha=()=>{const ls=[...linhas].sort((a,b)=>a.v.p.nome.localeCompare(b.v.p.nome)||String(a.v.cor||'').localeCompare(String(b.v.cor||''))||ljOrdTam(a.v.tamanho,b.v.tamanho));const ps=[...new Set(ls.map(x=>x.v.p.nome))];
+  let h='<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Folha de contagem</title><style>@page{size:A4;margin:10mm}body{font-family:Arial,sans-serif;font-size:10.5pt}h1{font-size:16pt;margin:0}h2{font-size:12pt;margin:12px 0 3px;border-bottom:2px solid #111}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:5px 6px;text-align:left}th{background:#eee}.r{text-align:right}.q{width:70px}.p{break-inside:avoid}.mut{color:#666;font-size:9pt}</style><body><div class="mut">'+E(cfg?.empresa?.nome||'RIBER PRINT')+' · '+dhBR(new Date().toISOString())+'</div><h1>Folha de contagem de estoque'+(aberta?' #'+aberta.numero:'')+'</h1><div class="mut">Conte as peças de cada variação e anote. Contado por: ______________________</div>';
+  for(const p of ps){const its=ls.filter(x=>x.v.p.nome===p);h+='<div class="p"><h2>'+E(p)+'</h2><table><tr><th>Cor</th><th>Tam.</th><th>SKU</th>'+(cega?'':'<th class="r">Sistema</th>')+'<th class="q">Contado</th></tr>'+its.map(x=>'<tr><td>'+E(x.v.cor||'—')+'</td><td><b>'+E(x.v.tamanho||'—')+'</b></td><td>'+E(x.v.sku||'')+'</td>'+(cega?'':'<td class="r">'+x.at+'</td>')+'<td class="q"></td></tr>').join('')+'</table></div>'}
+  imprimirHtml(h+'</body></html>','Folha de contagem')};
+ const H=[...cts.rows].filter(c=>c.status!=='aberta').sort((a,b)=>String(b.aplicadaEm||b.canceladaEm||b.abertaEm).localeCompare(String(a.aplicadaEm||a.canceladaEm||a.abertaEm)));
+ const tag=d=>html`<b style=${{color:d>0?'var(--ok)':d<0?'var(--red2)':''}}>${d>0?'+':''}${d}</b>`;
+ return html`<div>
+  <div className="sub" style=${{marginBottom:10}}>Conte as peças da loja: digite a quantidade de cada variação ou bipe as etiquetas QR (cada leitura soma). A contagem fica salva enquanto estiver aberta, mesmo trocando de computador; ao fechar, o estoque de cada variação contada passa a ser o contado.</div>
+  <div className="row" style=${{gap:8,marginBottom:10,flexWrap:'wrap'}}><button className="btn" onClick=${folha}>🖨️ Folha para contar</button><label className="row sm" style=${{gap:6}}><input type="checkbox" checked=${cega} onChange=${e=>setCega(e.target.checked)}/>Folha sem a quantidade do sistema (contagem cega)</label></div>
+  ${!aberta?html`<div className="card pad" style=${{textAlign:'center',marginBottom:12}}><div style=${{fontSize:30}}>📋</div><b>Nenhuma contagem aberta</b><div className="sm mut" style=${{marginBottom:10}}>Abra uma contagem para começar a lançar as quantidades.</div>${podeEd&&html`<button className="btn p" onClick=${nova}>+ Abrir contagem</button>`}</div>`:html`<div>
+   <div className="grid g4" style=${{marginBottom:10}}>
+    <div className="card kpi"><div className="t">Contagem #${aberta.numero}</div><div className="v" style=${{fontSize:16}}>${dhBR(aberta.abertaEm)}</div><div className="sm mut">aberta por ${aberta.abertaPor||'—'}${sujo?' · salvando…':''}</div></div>
+    <div className="card kpi"><div className="t">Variações contadas</div><div className="v">${contados.length} / ${linhas.length}</div></div>
+    <div className="card kpi"><div className="t">Com diferença</div><div className="v" style=${{color:contados.some(x=>x.dif)?'#f47230':''}}>${contados.filter(x=>x.dif).length}</div><div className="sm mut">+${sum(contados.filter(x=>x.dif>0),x=>x.dif)} / −${-sum(contados.filter(x=>x.dif<0),x=>x.dif)} peças</div></div>
+    <div className="card kpi"><div className="t">Peças contadas</div><div className="v">${num(sum(contados,x=>x.c),0)}</div><div className="sm mut">sistema: ${num(sum(contados,x=>x.at),0)}</div></div></div>
+   ${podeEd&&html`<div className="card pad row" style=${{gap:8,marginBottom:10,flexWrap:'wrap'}}><b>📷 Bipar etiqueta</b><input ref=${scanRef} className="in" style=${{maxWidth:260}} placeholder="Leia o QR / digite o SKU e Enter" value=${scan} onInput=${e=>setScan(e.target.value)} onKeyDown=${e=>{if(e.key==='Enter'){e.preventDefault();bipar()}}}/>
+    <span className="sm">× </span><input className="in tab" style=${{width:60}} inputMode="numeric" value=${mult} onInput=${e=>setMult(e.target.value.replace(/\D/g,''))} title="Quantas peças cada leitura soma"/>
+    ${ultimo&&html`<span className="sm" style=${{color:ultimo.ok?'var(--ok)':'var(--red2)'}}>${ultimo.t}${ultimo.ok&&html` · total ${cont[ultimo.k]||0} <a href="#" onClick=${e=>{e.preventDefault();mudar(ultimo.k,Math.max(0,(cont[ultimo.k]||0)-Math.max(1,parseInt(mult)||1)));setUltimo(null)}}>desfazer</a>`}</span>`}</div>`}
+   <div className="card pad row between" style=${{marginBottom:10,flexWrap:'wrap',gap:8,position:'sticky',top:0,zIndex:2}}>
+    <div className="row" style=${{gap:8,flexWrap:'wrap'}}><input className="in" style=${{width:220}} placeholder="Buscar produto, cor, tamanho ou SKU" value=${q} onInput=${e=>setQ(e.target.value)}/>
+     <div className="tabs sm">${[['todos','Todas'],['falta','Não contadas'],['contados','Contadas'],['dif','Com diferença']].map(([k,l])=>html`<button key=${k} className=${filtro===k?'on':''} onClick=${()=>setFiltro(k)}>${l}</button>`)}</div></div>
+    ${podeEd&&html`<div className="row" style=${{gap:8,flexWrap:'wrap'}}>${naoCont.length>0&&html`<label className="row sm" style=${{gap:6}} title="Variações com estoque no sistema que ninguém contou"><input type="checkbox" checked=${zerar} onChange=${e=>setZerar(e.target.checked)}/>Zerar as ${naoCont.length} não contadas</label>`}
+     <button className="btn" style=${{color:'var(--red2)'}} disabled=${s} onClick=${cancelar}>Descartar</button>
+     <button className="btn p" disabled=${s||!contados.length} onClick=${aplicar}>${s?'Aplicando… '+prog:'✓ Fechar e ajustar estoque'}</button></div>`}</div>
+   <div className="card scroll"><table><thead><tr><th>Produto</th><th>Variação</th><th>SKU</th><th className="r">Sistema</th><th className="r" style=${{width:110}}>Contado</th><th className="r">Diferença</th></tr></thead><tbody>
+    ${L.map(x=>html`<tr key=${x.k} style=${x.c!=null?{background:'var(--soft)'}:null}><td><b>${x.v.p.nome}</b></td><td>${ljNomeVar(x.v)||'—'}</td><td className="tab sm">${x.v.sku}</td><td className="r">${x.at}</td>
+     <td className="r"><input className="in tab" style=${{width:90,textAlign:'right'}} inputMode="numeric" disabled=${!podeEd} value=${x.c??''} placeholder="—" onInput=${e=>mudar(x.k,e.target.value.replace(/\D/g,''))}/></td>
+     <td className="r">${x.c==null?html`<span className="mut sm">não contado</span>`:x.dif?tag(x.dif):html`<span style=${{color:'var(--ok)'}}>✓</span>`}</td></tr>`)}</tbody></table>${!L.length&&html`<${Empty} t="Nada nesse filtro"/>`}</div></div>`}
+  <div className="card pad" style=${{marginTop:14}}><h2 style=${{marginTop:0}}>Contagens anteriores</h2>
+   ${!H.length?html`<div className="mut sm">Nenhuma contagem fechada ainda.</div>`:html`<div className="scroll"><table><thead><tr><th>#</th><th>Fechada</th><th>Quem</th><th className="r">Contadas</th><th className="r">Entrou</th><th className="r">Saiu</th><th></th></tr></thead><tbody>
+    ${H.slice(0,50).map(h=>html`<tr key=${h.id}><td>${h.numero}</td><td className="nw sm">${h.status==='cancelada'?html`<span className="badge">descartada</span>`:dhBR(h.aplicadaEm)}${h.desfeitaEm&&html` <span className="badge">desfeita</span>`}</td><td className="sm">${h.aplicadaPor||h.canceladaPor||''}</td><td className="r">${h.nContados??''}</td><td className="r" style=${{color:'var(--ok)'}}>${h.status==='aplicada'?'+'+(h.entrada||0):''}</td><td className="r" style=${{color:'var(--red2)'}}>${h.status==='aplicada'?'−'+(h.saida||0):''}</td>
+     <td className="r">${h.status==='aplicada'&&html`<button className="btn sm" onClick=${()=>setVer(h)}>Ver</button>`}</td></tr>`)}</tbody></table></div>`}</div>
+  ${ver&&html`<${Modal} lg title=${'Contagem #'+ver.numero} sub=${'Fechada '+dhBR(ver.aplicadaEm)+' por '+(ver.aplicadaPor||'')} onClose=${()=>setVer(null)}>
+   <div className="scroll" style=${{maxHeight:420}}><table><thead><tr><th>Produto</th><th>SKU</th><th className="r">Sistema</th><th className="r">Contado</th><th className="r">Dif.</th></tr></thead><tbody>
+    ${[...(ver.itens||[])].sort((a,b)=>Math.abs(b.depois-b.antes)-Math.abs(a.depois-a.antes)).map((i,k)=>html`<tr key=${k}><td>${i.nome} <span className="sm">${i.variacao}</span>${i.zerado&&html` <span className="badge b-red">zerado</span>`}</td><td className="tab sm">${i.sku}</td><td className="r">${i.antes}</td><td className="r b">${i.contado}</td><td className="r">${i.depois-i.antes?tag(i.depois-i.antes):'✓'}</td></tr>`)}</tbody></table></div>
+   ${(ver.erros||[]).length>0&&html`<div className="sm" style=${{color:'var(--red2)',marginTop:8}}>Erros: ${ver.erros.join(' · ')}</div>`}
+   <div className="row" style=${{justifyContent:'flex-end',marginTop:12}}>${podeEd&&!ver.desfeitaEm&&html`<button className="btn" style=${{color:'var(--red2)'}} disabled=${s} onClick=${()=>desfazer(ver)}>↩︎ Desfazer esta contagem</button>`}<button className="btn" onClick=${()=>setVer(null)}>Fechar</button></div><//>`}</div>`}
 function LjEstoque({produtos,pode,toast,meuNome,db}){const [q,setQ]=useState('');const [so,setSo]=useState('');const [mov,setMov]=useState(null);const [hist,setHist]=useState(false);
  const vs=ljTodasVars(produtos).filter(v=>v.ativo!==false&&v.p.ativo!==false);const qn=s=>ljSemAc(s).toLowerCase();
  const L=vs.filter(v=>(!q||qn([v.p.nome,v.sku,v.cor,v.tamanho,v.p.categoria].join(' ')).includes(qn(q)))&&(!so||(so==='zero'?v.estoque===0:v.estoque>0&&v.estoque<=3)));
