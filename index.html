@@ -2819,6 +2819,17 @@ function normalizar(p,quem){
  const producaoEm=p.producaoEm||(EM_PROD.includes(statusProd)&&!EM_PROD.includes(p.statusProd||'aguardando')?new Date().toISOString():undefined);
  return{...p,...(producaoEm?{producaoEm}:{}),totais:t,total:t.total,pago,saldo:r2(t.total-pago),statusFin:fin,ordens,statusProd,historico:hist,dia:diaSP(p.criadoEm)}}
 /* Reservas de vestuário: calculadas a partir dos pedidos em aberto (nunca duplicam). */
+/* Produtos ligados à Loja virtual (produtos/<id>.lojaId): nome, fotos, cores, preço e estoque vêm sempre de lojaProdutos.
+   A personalizada usa o estoque da peça lisa (personalizado.estoqueDe) e os mesmos ids de variação, então reservas e saldo são um só. */
+function ligarLoja(prods,loja){const sk=x=>String(x||'').trim().toUpperCase();return prods.map(p=>{if(!p.lojaId)return p;const L=loja.find(x=>x.id===p.lojaId);if(!L)return p;
+ const pz=L.personalizado||{};const src=pz.ativo&&pz.estoqueDe?loja.find(x=>x.id===pz.estoqueDe)||L:L;const fotoCor=c=>((L.cores||[]).find(x=>x.nome===c)||{}).foto||'';
+ const variantes=(L.variantes||[]).filter(v=>v.ativo!==false).map(v=>{const b=(src.variantes||[]).find(x=>sk(x.sku)===sk(v.sku));const a=(p.variantes||[]).find(x=>sk(x.sku)===sk(v.sku));
+  return{id:a?a.id:(b||v).id,cor:v.cor||'',tamanho:v.tamanho||'',sku:v.sku||'',foto:v.foto||fotoCor(v.cor),preco:Number(v.preco)>0?ljPrecoVenda(L,v):null,custo:v.custo??'',minimo:a?Number(a.minimo||0):0,estoque:Number((b||{}).estoque)||0,lojaProd:b?src.id:'',lojaVar:b?b.id:''}});
+ const oc=(L.cores||[]).map(c=>c.nome);const pos=c=>{const i=oc.indexOf(c);return i<0?999:i};variantes.sort((a,b)=>pos(a.cor)-pos(b.cor)||ljOrdTam(a.tamanho,b.tamanho));
+ return{...p,nome:L.nome,sku:L.codigo||p.sku||'',descricao:L.descricao||'',fotos:L.fotos||[],cores:L.cores||[],preco:ljPrecoVenda(L,null),precoCheio:Number(L.preco)||0,custo:L.custo??p.custo??null,faixas:L.faixas||[],tabelaMedidasImg:L.tabelaMedidasImg||'',
+  variacoes:variantes.length>0,variantes,controlaEstoque:true,personalizada:!!pz.ativo,ligada:true}})}
+let NOME_DE=null; // nome de quem moveu o pedido, para as movimentações de estoque
+const fotoProd=p=>(p.fotos||[]).find(u=>!/\.(mp4|webm|mov)(\?|$)/i.test(u))||((p.cores||[]).find(c=>c.foto)||{}).foto||'';
 function reservas(pedidos,excetoId){const m={};for(const p of pedidos){if(p.cancelado||p.baixaEstoque||p.id===excetoId)continue;for(const i of p.itens||[])if(i.varianteId)m[i.varianteId]=(m[i.varianteId]||0)+i.qtd}return m}
 
 /* ---------------- ícones ---------------- */
@@ -2878,7 +2889,7 @@ function App(){
   if(u){const ow=!!(await u.isOwner());setOwner(ow);if(ow&&(!location.hash||location.hash==='#'))location.hash='dono';setMe(await u.id())}})()},[]);
  useEffect(()=>{const h=()=>setView((location.hash||'#dashboard').slice(1));addEventListener('hashchange',h);return()=>removeEventListener('hashchange',h)},[]);
  const cfgD=useDoc(db,'erp/config');const cfg=useMemo(()=>({...CONFIG_PADRAO,...(cfgD.data||{}),empresa:{...CONFIG_PADRAO.empresa,...((cfgD.data||{}).empresa||{})}}),[cfgD.data]);window.__rpCfg=cfg;
- const cli=useCol(db,'clientes');const prd=useCol(db,'produtos');const ped=useColTudo(db,'pedidos','criadoEm');const fch=useCol(db,'fechamentos');const colb=useCol(db,'colaboradores');const forn=useCol(db,'fornecedores');const sol=useCol(db,'solicitacoes');const lped=useCol(db,'lojaPedidos');const comp=useCol(db,'compras');const ctg=useCol(db,'contagens');const calb=useCol(db,'calibracoes');const camp=useCol(db,'campanhas');const skm=useCol(db,'skumap');const cot=useCol(db,'cotacoes');const dsp=useCol(db,'disparos');const cup=useCol(db,'cupons');const conv=useCol(db,'convites');const convPrev=useRef(null);useEffect(()=>{const m={};for(const x of conv.rows)m[x.id]=x.status;if(convPrev.current){for(const x of conv.rows)if(x.status==='concluido'&&convPrev.current[x.id]&&convPrev.current[x.id]!=='concluido')try{toast(x.tipo==='fornecedor'?'✅ Fornecedor '+(x.fornecedorNome||'')+' fez o cadastro pelo link'+(x.atualizouExistente?' (cadastro existente atualizado)':'')+'. Já está em Compras e fornecedores.':'✅ '+(x.clienteNome||'Cliente')+' fez o cadastro pelo link'+(x.atualizouExistente?' (cadastro existente atualizado)':'')+'. Já está em Clientes.')}catch(e){}}convPrev.current=m},[conv.rows]);const cotPrev=useRef(null);useEffect(()=>{const m={};for(const q of cot.rows)m[q.id]=q.status;if(cotPrev.current){for(const q of cot.rows)if(q.status==='aprovada'&&cotPrev.current[q.id]&&cotPrev.current[q.id]!=='aprovada')try{toast('Orçamento nº '+q.numero+' aprovado pelo cliente '+(q.clienteNome||'')+'. Abra em Cotações para fechar o pedido.')}catch(e){}}cotPrev.current=m},[cot.rows]);const lsk=useCol(db,'lotesSku');const pap=useCol(db,'papeis');const ins=useCol(db,'insumos');const maq=useCol(db,'maquinas');const imp=useCol(db,'impressoes',['data','desc']);const eqp=useCol(db,'equipe');const lanc=useCol(db,'lancamentos');
+ const cli=useCol(db,'clientes');const prd0=useCol(db,'produtos');const prdLj=useCol(db,'lojaProdutos');const prd=useMemo(()=>({...prd0,rows:ligarLoja(prd0.rows,prdLj.rows)}),[prd0,prdLj.rows]);const ped=useColTudo(db,'pedidos','criadoEm');const fch=useCol(db,'fechamentos');const colb=useCol(db,'colaboradores');const forn=useCol(db,'fornecedores');const sol=useCol(db,'solicitacoes');const lped=useCol(db,'lojaPedidos');const comp=useCol(db,'compras');const ctg=useCol(db,'contagens');const calb=useCol(db,'calibracoes');const camp=useCol(db,'campanhas');const skm=useCol(db,'skumap');const cot=useCol(db,'cotacoes');const dsp=useCol(db,'disparos');const cup=useCol(db,'cupons');const conv=useCol(db,'convites');const convPrev=useRef(null);useEffect(()=>{const m={};for(const x of conv.rows)m[x.id]=x.status;if(convPrev.current){for(const x of conv.rows)if(x.status==='concluido'&&convPrev.current[x.id]&&convPrev.current[x.id]!=='concluido')try{toast(x.tipo==='fornecedor'?'✅ Fornecedor '+(x.fornecedorNome||'')+' fez o cadastro pelo link'+(x.atualizouExistente?' (cadastro existente atualizado)':'')+'. Já está em Compras e fornecedores.':'✅ '+(x.clienteNome||'Cliente')+' fez o cadastro pelo link'+(x.atualizouExistente?' (cadastro existente atualizado)':'')+'. Já está em Clientes.')}catch(e){}}convPrev.current=m},[conv.rows]);const cotPrev=useRef(null);useEffect(()=>{const m={};for(const q of cot.rows)m[q.id]=q.status;if(cotPrev.current){for(const q of cot.rows)if(q.status==='aprovada'&&cotPrev.current[q.id]&&cotPrev.current[q.id]!=='aprovada')try{toast('Orçamento nº '+q.numero+' aprovado pelo cliente '+(q.clienteNome||'')+'. Abra em Cotações para fechar o pedido.')}catch(e){}}cotPrev.current=m},[cot.rows]);const lsk=useCol(db,'lotesSku');const pap=useCol(db,'papeis');const ins=useCol(db,'insumos');const maq=useCol(db,'maquinas');const imp=useCol(db,'impressoes',['data','desc']);const eqp=useCol(db,'equipe');const lanc=useCol(db,'lancamentos');
  // registra o visitante na equipe (para o administrador atribuir o papel)
  useEffect(()=>{if(!db||!me||!eqp.ok)return;if(!eqp.rows.some(r=>r.id===me))db.doc('equipe/'+me).set({desde:new Date().toISOString()}).catch(()=>{})},[db,me,eqp.ok]);
  const meuPapel=pap.rows.find(r=>r.id===me)||{};const papel=owner?'admin':meuPapel.papel||null;const [,tickH]=useState(0);useEffect(()=>{const i=setInterval(()=>tickH(x=>x+1),30000);return()=>clearInterval(i)},[]);const foraHorario=!owner&&!!meuPapel.papel&&!noHorario(meuPapel.horario);
@@ -2937,6 +2948,7 @@ function App(){
  FILA_REF={pedidos:ped.rows,solicitacoes:sol.rows,cfg};
  const [novoColab,setNovoColab]=useState(null);const eqPrev=useRef(null);useEffect(()=>{if(!owner||!eqp.ok)return;const ids=new Set(eqp.rows.map(x=>x.id));if(eqPrev.current){for(const x of eqp.rows)if(!eqPrev.current.has(x.id)&&x.id!==me)try{toast('👤 Novo login no sistema: '+(x.nomeCompleto||x.nome||x.email||'')+'. Você pode cadastrar como colaborador pelo aviso no topo.')}catch(e){}}eqPrev.current=ids},[eqp.rows,eqp.ok,owner]);
  const pendLogin=owner?loginsSemColab(eqp.rows,colb.rows,cfg,me).filter(e=>(e.desde||'')>=LOGIN_AVISO_DESDE):[];
+ NOME_DE=nomeDe;
  const ctx={alerta,setAlerta,tema,setTema,modo,db,cfg,meReal:me,diretor:!!owner,nomeDe,pessoas,meuNome:nomeDe(meAp),clientes:cli.rows,produtos:prd.rows,pedidos:ped.rows,insumos:ins.rows,maquinas:maq.rows,impressoes:imp.rows,fechamentos:fch.rows,colaboradores:colb.rows,fornecedores:forn.rows,lancamentos:lanc.rows,solicitacoes:sol.rows,compras:comp.rows,contagens:ctg.rows,calibracoes:calb.rows,campanhas:camp.rows,skumap:skm.rows,cotacoes:cot.rows,disparos:dsp.rows,cupons:cup.rows,convites:conv.rows,lotesSku:lsk.rows,equipe:eqp.rows,papeis:pap.rows,me:meAp,pode,papel,toast,owner,user,ir:v=>{location.hash=v;setOpen(false)},abrir:(t,id)=>setDetalhe({t,id}),setForm};
  useEffect(()=>{const k=e=>{const tg=e.target.tagName;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.getElementById('busca')?.focus()}
   if(e.altKey&&e.code==='KeyN'&&!['INPUT','TEXTAREA','SELECT'].includes(tg)&&pode('criar')){e.preventDefault();setForm({t:'pedido'})}};addEventListener('keydown',k);return()=>removeEventListener('keydown',k)},[pode]);
@@ -3000,7 +3012,7 @@ function App(){
   ${detalhe&&detalhe.t==='cliente'&&html`<${ClienteDetalhe} ...${ctx} id=${detalhe.id} onClose=${()=>setDetalhe(null)}/>`}
   ${form&&form.t==='pedido'&&html`<${PedidoForm} ...${ctx} pedido=${form.pedido} clienteId=${form.clienteId} onClose=${()=>setForm(null)}/>`}
   ${form&&form.t==='cliente'&&html`<${ClienteForm} ...${ctx} cliente=${form.cliente} onClose=${()=>setForm(null)}/>`}
-  ${form&&form.t==='produto'&&html`<${ProdutoForm} ...${ctx} produto=${form.produto} onClose=${()=>setForm(null)}/>`}
+  ${form&&form.t==='produto'&&html`<${form.produto&&form.produto.lojaId?ProdutoLigado:ProdutoForm} ...${ctx} produto=${form.produto} onClose=${()=>setForm(null)}/>`}
   ${pendX.length>0&&fechadoX!==chaveX&&html`<${AlertaExpedicao} lista=${pendX} nomeDe=${nomeDe} db=${db} me=${me} toast=${toast} abrir=${ctx.abrir} cfg=${cfg} onFechar=${()=>setFechadoX(chaveX)}/>`}
   <div className="toast">${toasts.map(t=>html`<div key=${t.id} className=${t.e?'e':''}>${t.m}</div>`)}</div>
  </div>`}
@@ -3349,12 +3361,12 @@ function PedidoForm(ctxF){const {db,pedido,clienteId,clientes,produtos,pedidos,c
  const calc=its.map(i=>{const p=prodM[i.produtoId];const c=p&&cat[p.categoria];const v=p&&(p.variantes||[]).find(x=>x.id===i.varianteId);
   const it={id:i.id,produtoId:i.produtoId,varianteId:i.varianteId||'',qtd:somaQtd(i.qtd),qtdTexto:String(i.qtd).includes('+')?String(i.qtd):'',preco:pn(i.preco),desconto:pn(i.desconto),obs:i.obs,
    nomeProduto:p?.nome||'',descricao:p?(p.nome+(v?' '+[v.cor,v.tamanho].filter(Boolean).join(' '):'')):'',unidade:p?.unidade||'unidade',grupo:c?.grupo||'outros',setor:c?.setor||'',tipoDtf:p?.tipoDtf||'',custo:r4(custoItem(p,v,cfg,p?.unidade))};
-  const disp=v&&p.controlaEstoque?(Number(v.estoque||0)-(res[v.id]||0)):null;return{...it,erro:erroItem(it,p,disp),disp}});
+  const disp=v&&p.controlaEstoque?(Number(v.estoque||0)-(res[v.id]||0)):null;const erro=erroItem(it,p,p&&p.ligada?null:disp);return{...it,erro,disp,falta:!erro&&p&&p.ligada&&disp!=null&&it.qtd>disp?it.qtd-Math.max(0,disp):0}});
  const custoExtra=pedido?Number(pedido.custoExtra||0):Number(cfg.custos?.embalagem||0);const t=totais(calc.filter(i=>i.produtoId),pn(cab.frete),pn(cab.desconto),{cortesia:cab.cortesia,custoExtra,pixPct:pn(cab.descontoPixPct)});
  const semVend=!pedido&&!String(cab.vendedor||'').trim();const invalido=!cli||!calc.length||calc.some(i=>i.erro)||semVend;
  const cliLista=clientes.filter(c=>c.ativo!==false&&(!cq||norm(c.nome).includes(norm(cq))||dig(c.whatsapp).includes(dig(cq)||'x'))).slice(0,10);
  const salvar=async()=>{if(invalido){toast(!cli?'Selecione o cliente':semVend?'Informe o vendedor que fez a venda':'Corrija os itens destacados',1);return}setSalv(true);
-  try{const agora=new Date().toISOString();const itens=calc.map(({erro,disp,...i})=>i);
+  try{const agora=new Date().toISOString();const itens=calc.map(({erro,disp,falta,...i})=>i);
    let p;if(pedido){if(pedido.cancelado)throw new Error('Pedido cancelado');
     p={...pedido,clienteId:cli.id,clienteNome:cli.nome,clienteWhats:cli.whatsapp||'',...cab,obsDigitada:obsTyped(cab.obsInterna||''),frete:cab.freteGratis?0:pn(cab.frete),freteGratis:!!cab.freteGratis&&cab.entrega!=='retirada',freteCusto:cab.freteGratis?pn(cab.freteCusto):0,desconto:pn(cab.desconto),descontoPixPct:Math.min(100,Math.max(0,pn(cab.descontoPixPct))),previsao:cab.previsao?new Date(cab.previsao).toISOString():'',itens,
      historico:[...(pedido.historico||[]),{em:agora,por:me,tipo:'edicao',obs:'Pedido editado'}]};
@@ -3383,6 +3395,7 @@ function PedidoForm(ctxF){const {db,pedido,clienteId,clientes,produtos,pedidos,c
       <button className="btn sm" onClick=${()=>its.length>1&&setIts(its.filter(x=>x.id!==i.id))} disabled=${its.length===1} aria-label="Remover"><${Ic} n="x" s=${14}/></button></div>
       <div className="row between sm" style=${{padding:'3px 4px 0'}}><span className="mut">${p?(UNID[p.unidade]||UNID.unidade)[0]+(String(i.qtd).includes('+')?' · soma '+num(c.qtd,3):'')+(i.origem&&!i.manual?' · preço: '+i.origem:'')+(p.variacoes&&i.obs?' · '+i.obs:''):''}</span>
        <span style=${{color:c.erro&&i.produtoId?'var(--red2)':''}} className="b tab">${i.produtoId?(c.erro||moeda(r2(c.qtd*c.preco-c.desconto))):''}</span></div>
+      ${c.falta>0&&html`<div className="sm b" style=${{padding:'2px 4px 0',color:'var(--warn)'}}>⚠️ Sem estoque: faltam ${num(c.falta,0)} peça(s) para produzir. O pedido pode ser salvo.</div>`}
       ${p&&p.variacoes&&html`<input className="in" style=${{marginTop:4}} placeholder="Observação do item (arte, posição…)" value=${i.obs} onChange=${e=>up(i.id,{obs:e.target.value})}/>`}</div>`})}</div></div>
    <div className="grid g3">
     <${F} l="Prioridade"><select className="in" value=${cab.prioridade} onChange=${e=>setCab({...cab,prioridade:e.target.value})}>${Object.entries(PRIOR).map(([k,v])=>html`<option key=${k} value=${k}>${v[0]}</option>`)}</select><//>
@@ -3871,13 +3884,19 @@ async function moverPedido({db,p,etapa,me,pode,produtos,toast,abrir}){
  if(!p.producaoEm&&EM_PROD.includes(np.statusProd)&&!EM_PROD.includes(p.statusProd||'aguardando'))np.producaoEm=agora;
  try{
   if(np.statusProd==='entregue'&&!p.baixaEstoque){ // baixa definitiva do vestuário na entrega
-   const porProd={};for(const i of p.itens)if(i.varianteId)(porProd[i.produtoId]=porProd[i.produtoId]||[]).push(i);
-   for(const pid in porProd){const pr=produtos.find(x=>x.id===pid);if(!pr||!pr.controlaEstoque)continue;
+   const movLj=[];const porProd={};for(const i of p.itens)if(i.varianteId)(porProd[i.produtoId]=porProd[i.produtoId]||[]).push(i);
+   for(const pid in porProd){const pr=produtos.find(x=>x.id===pid);
+    if(pr&&pr.lojaId){if(!pr.ligada)throw new Error('O estoque da loja ainda está carregando. Tente de novo em alguns segundos.');
+     for(const i of porProd[pid]){const v=(pr.variantes||[]).find(x=>x.id===i.varianteId);movLj.push({v,q:i.qtd,d:i.descricao||pr.nome})}continue}
+    if(!pr||!pr.controlaEstoque)continue;
     const variantes=(pr.variantes||[]).map(v=>{const q=sum(porProd[pid].filter(i=>i.varianteId===v.id),i=>i.qtd);return q?{...v,estoque:Number(v.estoque||0)-q}:v});
     const mov=[...(pr.movimentos||[]),...porProd[pid].map(i=>({em:agora,var:i.varianteId,q:-i.qtd,tipo:'venda',ref:'#'+p.numero}))].slice(-200);
     await db.doc('produtos/'+pid).update({variantes,movimentos:mov})}
-   np.baixaEstoque=true;np.entregueEm=agora}
+   np.baixaEstoque=true;np.entregueEm=agora;np._movLj=movLj}
+  const movLoja=np._movLj||[];delete np._movLj;
   const {id:_x,...c}=normalizar(np,me);await db.doc('pedidos/'+p.id).set(c);toast('#'+p.numero+' → '+etapa.nome);
+  const falhou=[];for(const m of movLoja){try{if(!m.v||!m.v.lojaVar)throw 0;await pcpMovLoja(m.v.lojaProd,m.v.lojaVar,-m.q,'venda','Pedido #'+p.numero+' entregue','#'+p.numero,(NOME_DE&&NOME_DE(me))||me,true)}catch(e){falhou.push(m.q+'x '+m.d)}} // estoque único com a loja virtual
+  if(falhou.length)toast('Pedido #'+p.numero+': não deu para baixar do estoque da loja: '+falhou.join(', ')+'. Ajuste em Loja virtual → Estoque.',1);
   if(c.statusProd==='pronto'&&p.statusProd!=='pronto'&&!np.cancelado)etqAuto({...np,id:p.id},null); // ficou pronto: etiqueta térmica do pedido
   if(ONLINE()&&abrir&&np.entrega&&np.entrega!=='retirada'&&!np.cancelado&&['pronto','entregue'].includes(c.statusProd)&&!(p.etiqueta&&p.etiqueta.id))abrir('etiqueta',p.id)}
  catch(e){toast('Erro ao mover: '+(e.message||e.code),1)}}
@@ -4334,10 +4353,31 @@ function Produtos({produtos,pedidos,cfg,pode,setForm}){
   <div className="scroll"><table><thead><tr><th>Produto</th><th>Categoria</th><th className="hide-s">Unidade</th><th className="r">Preço</th><th className="r hide-s">Atacado</th>${pode('custos')&&html`<th className="r">Custo</th><th className="r">Margem</th>`}<th>Estoque</th></tr></thead><tbody>
   ${lista.map(p=>{const mg=p.preco>0&&p.custo!=null?(p.preco-p.custo)/p.preco*100:null;const vs=p.variantes||[];const disp=sum(vs,v=>Number(v.estoque||0)-(res[v.id]||0));const baixo=vs.some(v=>Number(v.estoque||0)-(res[v.id]||0)<=Number(v.minimo||0));
    return html`<tr key=${p.id} className="hov" style=${{opacity:p.ativo===false?.5:1}} onClick=${()=>setForm({t:'produto',produto:p})}>
-   <td><b>${p.nome}</b><div className="sm mut">${p.sku||'sem SKU'}${vs.length?' · '+vs.length+' variações':''}</div></td><td><${Badge}>${cm[p.categoria]?.nome||'—'}<//>${p.tipoDtf&&html` <${Badge} c=${p.tipoDtf==='uv'?'b-warn':'b-red'}>${p.tipoDtf==='uv'?'UV':'Têxtil'}<//>`}</td>
+   <td><div className="row" style=${{gap:10,flexWrap:'nowrap'}}>${fotoProd(p)&&html`<img src=${fotoProd(p)} loading="lazy" alt="" style=${{width:44,height:54,objectFit:'cover',borderRadius:8,flex:'none'}}/>`}<div><b>${p.nome}</b><div className="sm mut">${p.sku||'sem SKU'}${vs.length?' · '+vs.length+' variações':''}${p.ligada?' · 🛍️ ligado à loja virtual':''}</div></div></div></td><td><${Badge}>${cm[p.categoria]?.nome||'—'}<//>${p.tipoDtf&&html` <${Badge} c=${p.tipoDtf==='uv'?'b-warn':'b-red'}>${p.tipoDtf==='uv'?'UV':'Têxtil'}<//>`}</td>
    <td className="mut hide-s">${UNID[p.unidade]?.[0]}</td><td className="r tab b">${moeda(p.preco)}</td><td className="r tab mut hide-s">${p.atacado?moeda(p.atacado):'—'}</td>
    ${pode('custos')&&html`<td className="r tab">${p.custo!=null?moeda(p.custo):'—'}</td><td className="r tab" style=${{color:mg!=null&&mg<20?'var(--red2)':''}}>${pct(mg)}</td>`}
    <td>${p.controlaEstoque?html`<${Badge} c=${baixo?'b-red':'b-ok'}>${num(disp,0)} disp.<//>`:html`<span className="mut sm">—</span>`}</td></tr>`})}</tbody></table></div>`}</div></div>`}
+
+/* produto ligado à loja virtual: fotos, cores, tamanhos, preço e estoque (edição fica em Loja virtual) */
+function ProdutoLigado({produto,produtos,pedidos,pode,ir,onClose}){const p=produtos.find(x=>x.id===produto.id)||produto;const [cor,setCor]=useState('');const [zoom,setZoom]=useState('');
+ const res=useMemo(()=>reservas(pedidos),[pedidos]);const vs=p.variantes||[];const cores=(p.cores||[]).filter(c=>vs.some(v=>v.cor===c.nome));const tams=[...new Set(vs.map(v=>v.tamanho))].sort(ljOrdTam);const L=cor?cores.filter(c=>c.nome===cor):cores;
+ const fis=sum(vs,v=>v.estoque),rs=sum(vs,v=>res[v.id]||0);
+ return html`<${Modal} lg title=${p.nome} sub=${vs.length+' variações · '+cores.length+' cores · ligado à loja virtual'} onClose=${onClose}><div style=${{display:'grid',gap:16}}>
+  <div className="row between"><div className="sm mut" style=${{maxWidth:560}}>Fotos, preço, cores, tamanhos e estoque vêm da Loja virtual. O que mudar lá aparece aqui na hora.${p.personalizada?' A personalizada usa o estoque da camiseta lisa.':''}</div><button className="btn p" onClick=${()=>{onClose();ir('loja')}}>Editar na Loja virtual</button></div>
+  ${!p.ligada&&html`<div className="card pad sm">Carregando os dados da loja…</div>`}
+  <div className="row" style=${{gap:8,flexWrap:'nowrap',overflowX:'auto',paddingBottom:4}}>${(p.fotos||[]).map((u,k)=>/\.(mp4|webm|mov)(\?|$)/i.test(u)?html`<video key=${k} src=${u} controls preload="metadata" style=${{width:96,height:120,objectFit:'cover',borderRadius:10,flex:'none'}}></video>`:html`<img key=${k} src=${u} loading="lazy" alt="" onClick=${()=>setZoom(zoom===u?'':u)} style=${{width:96,height:120,objectFit:'cover',borderRadius:10,flex:'none',cursor:'zoom-in',outline:zoom===u?'2px solid var(--red2)':''}}/>`)}</div>
+  ${zoom&&html`<img src=${zoom} alt="" onClick=${()=>setZoom('')} style=${{maxWidth:'100%',maxHeight:'60vh',objectFit:'contain',borderRadius:12,margin:'0 auto',cursor:'zoom-out'}}/>`}
+  <div className="grid g4"><div className="card pad"><div className="lb">Preço de venda</div><b className="tab">${moeda(p.preco)}</b>${p.precoCheio>p.preco&&html`<div className="sm mut">promoção · cheio ${moeda(p.precoCheio)}</div>`}</div>
+   ${pode('custos')&&html`<div className="card pad"><div className="lb">Custo</div><b className="tab">${p.custo!=null?moeda(p.custo):'—'}</b>${p.preco>0&&p.custo!=null&&html`<div className="sm mut">margem ${pct((p.preco-p.custo)/p.preco*100)}</div>`}</div>`}
+   <div className="card pad"><div className="lb">Estoque físico</div><b className="tab">${num(fis,0)}</b><div className="sm mut">${num(rs,0)} reservado em pedidos</div></div>
+   <div className="card pad"><div className="lb">Disponível</div><b className="tab" style=${{color:fis-rs<=0?'var(--red2)':''}}>${num(fis-rs,0)}</b><div className="sm mut">negativo = a produzir</div></div></div>
+  <div className="row between"><h2>Disponível por cor e tamanho</h2><select className="in" style=${{width:200}} value=${cor} onChange=${e=>setCor(e.target.value)}><option value="">Todas as cores</option>${cores.map(c=>html`<option key=${c.nome} value=${c.nome}>${c.nome}</option>`)}</select></div>
+  <div className="scroll"><table><thead><tr><th>Cor</th>${tams.map(t=>html`<th key=${t} className="r">${t}</th>`)}<th className="r">Total</th></tr></thead><tbody>
+   ${L.map(c=>{const cv=vs.filter(v=>v.cor===c.nome);const d=v=>Number(v.estoque||0)-(res[v.id]||0);return html`<tr key=${c.nome}><td><div className="row" style=${{gap:8,flexWrap:'nowrap'}}>${c.foto&&html`<img src=${c.foto} loading="lazy" alt="" style=${{width:36,height:44,objectFit:'cover',borderRadius:6,flex:'none'}}/>`}<b>${c.nome}</b></div></td>
+    ${tams.map(t=>{const v=cv.find(x=>x.tamanho===t);return html`<td key=${t} className="r tab" title=${v?v.sku+' · físico '+v.estoque+' · reservado '+(res[v.id]||0):''} style=${{color:v&&d(v)<=0?'var(--red2)':''}}>${v?d(v):'—'}</td>`})}<td className="r tab b">${sum(cv,d)}</td></tr>`})}</tbody></table></div>
+  ${p.descricao&&html`<details className="card pad"><summary className="b" style=${{cursor:'pointer'}}>Descrição</summary><div className="sm" style=${{whiteSpace:'pre-wrap',marginTop:8}}>${p.descricao}</div></details>`}
+  ${p.tabelaMedidasImg&&html`<details className="card pad"><summary className="b" style=${{cursor:'pointer'}}>Tabela de medidas</summary><img src=${p.tabelaMedidasImg} loading="lazy" alt="Tabela de medidas" style=${{maxWidth:'100%',marginTop:8}}/></details>`}
+ </div><//>`}
 
 function ProdutoForm({db,produto,produtos,pedidos,cfg,pode,me,toast,onClose}){
  const [f,setF]=useState(()=>({nome:'',categoria:cfg.categorias[0]?.id||'',unidade:'metro_linear',tipoDtf:'textil',sku:'',codigoBarras:'',descricao:'',preco:'',atacado:'',custo:'',ativo:true,controlaEstoque:false,variacoes:false,faixas:[],variantes:[],...(produto||{}),
